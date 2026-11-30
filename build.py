@@ -99,6 +99,13 @@ def main():
             if package['name'] == 'windows_x86_64_gnu':
                 directory = Path(package['manifest_path']).parent / 'lib'
                 native_libraries.insert(0, '-L' + directory.as_posix())
+        resource = cache / 'windows-manifest.rc'
+        resource.write_text('1 24 "' + (ROOT / 'packaging/windows.manifest').as_posix() + '"\n',
+                            encoding='utf-8')
+        manifest_object = cache / 'windows-manifest.o'
+        run(['windres', '-i', resource, '-o', manifest_object, '-O', 'coff',
+             '--target=pe-x86-64'])
+        native_libraries.append(manifest_object.as_posix())
     build = args.qemu_build.resolve() if args.qemu_build else source / 'build'
     configuration = (['sh'] if windows else []) + [(source / 'configure').as_posix(), '--target-list=xtensa-softmmu',
                      '--without-default-features', '--without-default-devices',
