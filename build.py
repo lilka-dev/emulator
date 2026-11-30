@@ -92,6 +92,13 @@ def main():
         if not matches:
             raise RuntimeError('Rust did not report its Windows link libraries')
         native_libraries = shlex.split(matches[-1])
+        metadata = json.loads(subprocess.check_output(
+            ['cargo', 'metadata', '--locked', '--format-version=1',
+             '--filter-platform=x86_64-pc-windows-gnu'], cwd=ROOT))
+        for package in metadata['packages']:
+            if package['name'] == 'windows_x86_64_gnu':
+                directory = Path(package['manifest_path']).parent / 'lib'
+                native_libraries.insert(0, '-L' + directory.as_posix())
     build = args.qemu_build.resolve() if args.qemu_build else source / 'build'
     configuration = (['sh'] if windows else []) + [(source / 'configure').as_posix(), '--target-list=xtensa-softmmu',
                      '--without-default-features', '--without-default-devices',
