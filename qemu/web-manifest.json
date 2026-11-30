@@ -113,7 +113,7 @@
     },
     {
       "file": "system/main.c",
-      "sha256": "424a4f8c20b57a19ee82beeeed63622adce0253042214126a297d735cc6c6535"
+      "sha256": "c3b43cc38c95260cc11d2f361de63b7d284c166e5aa622dc0d81c044b3474505"
     },
     {
       "file": "system/memory.c",

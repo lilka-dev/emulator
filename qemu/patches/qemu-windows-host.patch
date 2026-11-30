@@ -175,3 +175,41 @@
 @@ -642 +643 @@
 -    fd = open(filename, O_RDONLY | O_BINARY);
 +    fd = g_open(filename, O_RDONLY | O_BINARY, 0);
+--- a/system/main.c
++++ b/system/main.c
+@@ -50,0 +51 @@
++#include "qemu/thread.h"
+@@ -61 +62 @@
+-LILKA_EXPORT int lilka_cpu_run(int argc, char **argv)
++static int lilka_cpu_execute(int argc, char **argv)
+@@ -68,0 +70,30 @@
++}
++#ifdef _WIN32
++typedef struct LilkaCpuArgs {
++    int argc;
++    char **argv;
++    int status;
++} LilkaCpuArgs;
++
++static void *lilka_cpu_thread(void *opaque)
++{
++    LilkaCpuArgs *args = opaque;
++    args->status = lilka_cpu_execute(args->argc, args->argv);
++    return NULL;
++}
++#endif
++
++LILKA_EXPORT int lilka_cpu_run(int argc, char **argv)
++{
++#ifdef _WIN32
++    /* Run thread exit notifiers before the CPU thread's TLS is released. */
++    LilkaCpuArgs args = { .argc = argc, .argv = argv };
++    QemuThread thread;
++
++    qemu_thread_create(&thread, "lilka-cpu", lilka_cpu_thread, &args,
++                       QEMU_THREAD_JOINABLE);
++    qemu_thread_join(&thread);
++    return args.status;
++#else
++    return lilka_cpu_execute(argc, argv);
++#endif

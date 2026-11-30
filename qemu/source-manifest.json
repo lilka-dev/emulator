@@ -81,7 +81,7 @@
     },
     {
       "file": "patches/qemu-windows-host.patch",
-      "sha256": "8c1e0cdb537a85a561b597cb240a13ee8bbaad3b4261bb0aca4fb9e8105f10ed"
+      "sha256": "00762a0d02912fca18aebea55ef245ba4d260915845719773614c6c58c93b841"
     }
   ],
   "source_files": [
@@ -175,7 +175,7 @@
     },
     {
       "file": "system/main.c",
-      "sha256": "90bbce4820d63b68818727eca56a8621afa7eab8f87de690534150ac368dfe6f"
+      "sha256": "6a8ebc11f388ac7990bfa13530b4ae1fae51dd43c287cb5d551f07eee0fb0c71"
     },
     {
       "file": "meson_options.txt",
