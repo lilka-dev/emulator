@@ -10,6 +10,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml build.py LICENSE README.md BUILD.md ./
 COPY src src
 COPY crates crates
+COPY vendor vendor
 COPY qemu qemu
 COPY packaging packaging
 COPY LICENSES LICENSES

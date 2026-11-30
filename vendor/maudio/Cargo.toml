@@ -1,0 +1,30 @@
+[package]
+name = "maudio"
+version = "0.1.15"
+edition = "2021"
+rust-version = "1.70"
+license = "MIT"
+repository = "https://github.com/someotherself/maudio"
+readme = "README.md"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[features]
+ci-tests = []
+debug-build = ["maudio-sys/debug-build"]
+default = ["engine"]
+engine = ["maudio-sys/engine"]
+external-lib = ["maudio-sys/external-lib"]
+generate-bindings = ["maudio-sys/generate-bindings"]
+supplybin = ["maudio-sys/supplybin"]
+use-global-allocator = []
+vorbis = ["maudio-sys/vorbis"]
+worklet = ["maudio-sys/worklet"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+maudio-sys = "0.1.9"

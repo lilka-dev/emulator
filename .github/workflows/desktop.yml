@@ -65,12 +65,94 @@ jobs:
           New-Item -ItemType Directory -Path $sd | Out-Null
           $env:LILKA_DATA_DIR = Join-Path $folder 'data'
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          & $exe --cpu-only --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $exe --host-cpu-level
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $exe --headless $exe $bridge $rom $firmware $sd $state menu 12
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path $state -Force | Out-Null
+          function Invoke-Emulator([string]$Name, [string[]]$Arguments) {
+            $start = [System.Diagnostics.ProcessStartInfo]::new($exe)
+            $start.UseShellExecute = $false
+            $start.WorkingDirectory = $folder
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+            $start.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+            foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
+            $child = [System.Diagnostics.Process]::Start($start)
+            try {
+              $stdout = $child.StandardOutput.ReadToEndAsync()
+              $stderr = $child.StandardError.ReadToEndAsync()
+              $completed = $child.WaitForExit(90000)
+              if (!$completed) {
+                $child.Kill($true)
+                $child.WaitForExit()
+              }
+              $stdout.Result | Set-Content -LiteralPath (Join-Path $state "$Name-stdout.log") -Encoding utf8
+              $stderr.Result | Set-Content -LiteralPath (Join-Path $state "$Name-stderr.log") -Encoding utf8
+              Write-Host $stdout.Result
+              Write-Host $stderr.Result
+              Write-Host "$Name exit code: $($child.ExitCode)"
+              if (!$completed) { throw "$Name timed out" }
+              if ($child.ExitCode -ne 0) { throw "$Name exited with code $($child.ExitCode)" }
+            } finally {
+              $child.Dispose()
+            }
+          }
+          Invoke-Emulator -Name version -Arguments @('--cpu-only', '--version')
+          Invoke-Emulator -Name cpu-level -Arguments @('--host-cpu-level')
+          foreach ($scenario in @('menu', 'reset', 'uart-repl', 'uart-live')) {
+            $scenarioState = Join-Path $state $scenario
+            $seconds = if ($scenario.StartsWith('uart-')) { 24 } else { 18 }
+            Invoke-Emulator -Name $scenario -Arguments @('--headless', $exe, $bridge, $rom, $firmware, $sd, $scenarioState, $scenario, "$seconds")
+            $result = Get-ChildItem $scenarioState -Recurse -Filter client-result.json | Select-Object -First 1
+            $metrics = Get-Content -LiteralPath $result.FullName -Raw | ConvertFrom-Json
+            if ($metrics.pcm_frames -le 0 -or $metrics.screen_updates -le 0 -or !$metrics.pause_verified) {
+              throw "$scenario did not produce audio/display or verify pause"
+            }
+          }
+          $longRoot = Join-Path $state ('довгий' * 12)
+          $longRoot = Join-Path (Join-Path $longRoot ('каталог' * 12)) ('довгий' * 12)
+          $longRom = Join-Path $longRoot 'rom'
+          New-Item -ItemType Directory -Path $longRom -Force | Out-Null
+          Copy-Item (Join-Path $rom '*.bin') $longRom
+          Invoke-Emulator -Name long-path -Arguments @('--headless', $exe, $bridge, $longRom, $firmware, $sd, (Join-Path $longRoot 'state'), 'menu', '12')
+          $guiState = Join-Path $state 'desktop'
+          $arguments = @($exe, $bridge, $rom, $firmware, $sd, $guiState) | ForEach-Object { '"' + $_ + '"' }
+          $process = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $folder -NoNewWindow -PassThru `
+            -RedirectStandardError (Join-Path $state 'desktop-stderr.log') `
+            -RedirectStandardOutput (Join-Path $state 'desktop-stdout.log')
+          try {
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              if ($process.HasExited) { throw "Desktop exited: $($process.ExitCode)" }
+              $logs = Get-ChildItem $guiState -Recurse -Filter usb-serial.log -ErrorAction SilentlyContinue
+              $booted = @($logs | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'Booting KeiraOS' }).Count -gt 0
+            } until ($booted -or (Get-Date) -ge $deadline)
+            if (!$booted) { throw 'Desktop did not boot KeiraOS' }
+            Start-Sleep -Seconds 2
+            $process.Refresh()
+            if ($process.HasExited) { throw "Desktop exited: $($process.ExitCode)" }
+            if (!$process.CloseMainWindow() -or !$process.WaitForExit(10000)) {
+              throw 'Desktop did not close cleanly'
+            }
+            if ($process.ExitCode -ne 0) { throw "Desktop exit code: $($process.ExitCode)" }
+            $result = Get-ChildItem $guiState -Recurse -Filter desktop-result.json | Select-Object -First 1
+            $metrics = Get-Content -LiteralPath $result.FullName -Raw | ConvertFrom-Json
+            if ($metrics.error -or $metrics.lcd_pixels -le 0 -or $metrics.pcm_frames -le 0) {
+              throw 'Desktop did not render firmware cleanly'
+            }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+      - name: Upload Windows test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-diagnostics
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/Lilka Windows тест/state/**/*.log
+            ${{ runner.temp }}/Lilka Windows тест/state/**/*.json
+            ${{ runner.temp }}/Lilka Windows тест/state/**/client-display.ppm
       - name: Package Windows
         run: Compress-Archive -Path dist/lilka-emulator -DestinationPath lilka-emulator-windows-x86_64.zip
       - uses: actions/upload-artifact@v4

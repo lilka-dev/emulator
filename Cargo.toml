@@ -10,6 +10,7 @@ autotests = false
 
 [workspace]
 members = ["crates/lilka-board", "crates/lilka-qemu-bridge"]
+exclude = ["vendor/maudio"]
 
 [lib]
 crate-type = ["rlib", "staticlib"]
@@ -33,8 +34,10 @@ rfd = { version = "0.17", optional = true }
 maudio = { version = "0.1.15", optional = true }
 lilka-qemu-board-bridge = { path = "crates/lilka-qemu-bridge", default-features = false, optional = true }
 
+[patch.crates-io]
+maudio = { path = "vendor/maudio" }
+
 [profile.release]
 opt-level = 3
 lto = "thin"
 codegen-units = 1
-

@@ -95,3 +95,121 @@
  
  option('lilka_frontend', type: 'string', value: '', description: 'Rust desktop static library')
 +option('lilka_native_libs', type: 'array', value: [], description: 'Rust static library system dependencies')
+--- a/system/datadir.c
++++ b/system/datadir.c
+@@ -26,0 +27 @@
++#include <glib/gstdio.h>
+@@ -40 +41 @@
+-    if (access(name, R_OK) == 0) {
++    if (g_access(name, R_OK) == 0) {
+@@ -57,2 +58,2 @@
+-        buf = g_strdup_printf("%s/%s%s", data_dir[i], subdir, name);
+-        if (access(buf, R_OK) == 0) {
++        buf = g_build_filename(data_dir[i], subdir, name, NULL);
++        if (g_access(buf, R_OK) == 0) {
+--- a/block/file-win32.c
++++ b/block/file-win32.c
+@@ -44,0 +45,17 @@
++static HANDLE raw_create_file(const char *filename, DWORD access, DWORD share,
++                              LPSECURITY_ATTRIBUTES security, DWORD creation,
++                              DWORD flags, HANDLE template)
++{
++    gunichar2 *wide = g_utf8_to_utf16(filename, -1, NULL, NULL, NULL);
++    if (!wide) {
++        SetLastError(ERROR_NO_UNICODE_TRANSLATION);
++        return INVALID_HANDLE_VALUE;
++    }
++    HANDLE file = CreateFileW((LPCWSTR)wide, access, share, security,
++                              creation, flags, template);
++    DWORD error = GetLastError();
++    g_free(wide);
++    SetLastError(error);
++    return file;
++}
++
+@@ -365 +382 @@
+-    s->hfile = CreateFile(filename, access_flags,
++    s->hfile = raw_create_file(filename, access_flags,
+@@ -631 +648 @@
+-    rs->hfile = CreateFile(state->bs->filename, access_flags,
++    rs->hfile = raw_create_file(state->bs->filename, access_flags,
+@@ -864 +881 @@
+-    s->hfile = CreateFile(filename, access_flags,
++    s->hfile = raw_create_file(filename, access_flags,
+--- a/chardev/char-file.c
++++ b/chardev/char-file.c
+@@ -63,2 +63,9 @@
+-    out = CreateFile(file->out, accessmode, FILE_SHARE_READ, NULL, flags,
+-                     FILE_ATTRIBUTE_NORMAL, NULL);
++    gunichar2 *wide = g_utf8_to_utf16(file->out, -1, NULL, NULL, NULL);
++    if (!wide) {
++        error_setg(errp, "Invalid UTF-8 file path: %s", file->out);
++        return;
++    }
++    out = CreateFileW((LPCWSTR)wide, accessmode, FILE_SHARE_READ, NULL, flags,
++                      FILE_ATTRIBUTE_NORMAL, NULL);
++    DWORD error = GetLastError();
++    g_free(wide);
+@@ -66 +73 @@
+-        error_setg(errp, "open %s failed", file->out);
++        error_setg_win32(errp, error, "open %s failed", file->out);
+--- a/hw/core/loader.c
++++ b/hw/core/loader.c
+@@ -45,0 +46 @@
++#include <glib/gstdio.h>
+@@ -76 +77 @@
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = g_open(filename, O_RDONLY | O_BINARY, 0);
+@@ -90 +91 @@
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = g_open(filename, O_RDONLY | O_BINARY, 0);
+@@ -235 +236 @@
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = g_open(filename, O_RDONLY | O_BINARY, 0);
+@@ -365 +366 @@
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = g_open(filename, O_RDONLY | O_BINARY, 0);
+@@ -464 +465 @@
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = g_open(filename, O_RDONLY | O_BINARY, 0);
+@@ -642 +643 @@
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = g_open(filename, O_RDONLY | O_BINARY, 0);
+--- a/system/main.c
++++ b/system/main.c
+@@ -50,0 +51 @@
++#include "qemu/thread.h"
+@@ -61 +62 @@
+-LILKA_EXPORT int lilka_cpu_run(int argc, char **argv)
++static int lilka_cpu_execute(int argc, char **argv)
+@@ -68,0 +70,30 @@
++}
++#ifdef _WIN32
++typedef struct LilkaCpuArgs {
++    int argc;
++    char **argv;
++    int status;
++} LilkaCpuArgs;
++
++static void *lilka_cpu_thread(void *opaque)
++{
++    LilkaCpuArgs *args = opaque;
++    args->status = lilka_cpu_execute(args->argc, args->argv);
++    return NULL;
++}
++#endif
++
++LILKA_EXPORT int lilka_cpu_run(int argc, char **argv)
++{
++#ifdef _WIN32
++    /* Run thread exit notifiers before the CPU thread's TLS is released. */
++    LilkaCpuArgs args = { .argc = argc, .argv = argv };
++    QemuThread thread;
++
++    qemu_thread_create(&thread, "lilka-cpu", lilka_cpu_thread, &args,
++                       QEMU_THREAD_JOINABLE);
++    qemu_thread_join(&thread);
++    return args.status;
++#else
++    return lilka_cpu_execute(argc, argv);
++#endif

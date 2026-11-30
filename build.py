@@ -92,6 +92,20 @@ def main():
         if not matches:
             raise RuntimeError('Rust did not report its Windows link libraries')
         native_libraries = shlex.split(matches[-1])
+        metadata = json.loads(subprocess.check_output(
+            ['cargo', 'metadata', '--locked', '--format-version=1',
+             '--filter-platform=x86_64-pc-windows-gnu'], cwd=ROOT))
+        for package in metadata['packages']:
+            if package['name'] == 'windows_x86_64_gnu':
+                directory = Path(package['manifest_path']).parent / 'lib'
+                native_libraries.insert(0, '-L' + directory.as_posix())
+        resource = cache / 'windows-manifest.rc'
+        resource.write_text('1 24 "' + (ROOT / 'packaging/windows.manifest').as_posix() + '"\n',
+                            encoding='utf-8')
+        manifest_object = cache / 'windows-manifest.o'
+        run(['windres', '-i', resource, '-o', manifest_object, '-O', 'coff',
+             '--target=pe-x86-64'])
+        native_libraries.append(manifest_object.as_posix())
     build = args.qemu_build.resolve() if args.qemu_build else source / 'build'
     configuration = (['sh'] if windows else []) + [(source / 'configure').as_posix(), '--target-list=xtensa-softmmu',
                      '--without-default-features', '--without-default-devices',
@@ -105,6 +119,7 @@ def main():
                '-Db_lto_threads=' + str(min(args.jobs, 2)),
                '-Dlilka_frontend=' + library.as_posix()]
     if windows:
+        options.append('-Dprefix=' + (cache / 'install').as_posix())
         options.append('-Dlilka_native_libs=' + json.dumps(native_libraries))
     if not darwin:
         options.insert(-1, '-Dx86_version=1')
