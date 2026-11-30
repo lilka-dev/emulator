@@ -78,6 +78,10 @@
     {
       "file": "patches/qemu-uart-input.patch",
       "sha256": "a60ab89b1db2bef85f0b6731ae07d56d608434a0bcf961f07aea8457a27f5f28"
+    },
+    {
+      "file": "patches/qemu-windows-host.patch",
+      "sha256": "991bee41a1215405fb0414e95ac4d54a8ab8c99dbd23467a348c20675bc4e84e"
     }
   ],
   "source_files": [
@@ -111,7 +115,7 @@
     },
     {
       "file": "hw/xtensa/lilka_board_probe.c",
-      "sha256": "5820dae8d5ccffaf6541774a5eaa2ca2978fc2c42e26f4c86e108ff29dfaab9a"
+      "sha256": "9f6707cf36edb1e9e9c80fa9ab9d88e342d2c52552d365d814d6e1d2061a4402"
     },
     {
       "file": "hw/xtensa/meson.build",
@@ -131,7 +135,7 @@
     },
     {
       "file": "meson.build",
-      "sha256": "673828aecf2b23059dc23ccbf5f602f3f252ef50a4943e8478ad678b3c242dac"
+      "sha256": "db80a117e85e85e882813c5fb52ef00dcfae54b19dbe5269163de4c2476e4572"
     },
     {
       "file": "system/physmem.c",
@@ -171,11 +175,11 @@
     },
     {
       "file": "system/main.c",
-      "sha256": "1fd12c5c81ffed45623bf9638759f30e213d67c7657c590e104ad2cc402718b9"
+      "sha256": "90bbce4820d63b68818727eca56a8621afa7eab8f87de690534150ac368dfe6f"
     },
     {
       "file": "meson_options.txt",
-      "sha256": "799585acb6b811840ca641cf341869be9506c37a59043b5eb2c3fee63b0918c8"
+      "sha256": "ce3bed5888d725d13fe0f3e3961b127da3465662a7345a1ff14f6799ebd6f8ed"
     },
     {
       "file": "hw/timer/esp_timg.c",

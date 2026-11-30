@@ -133,3 +133,37 @@ Rust-частина збирається як одна статична бібл
 ```
 
 і секрет `LILKA_DISPATCH_TOKEN` з правом запису Contents в обох репозиторіях.
+
+## Збірка — Windows 10/11 x64
+
+У GitHub Actions відкрийте запуск `Desktop`, дочекайтеся успішного job `windows` і завантажте артефакт `lilka-emulator-windows-x86_64`. Розпакуйте вкладений ZIP повністю та запустіть `lilka-emulator.exe`. DLL, `rom/` і `LICENSES/` мають залишатися поруч із програмою. Пакет не потребує встановленого MSYS2. Це тестова збірка без цифрового підпису.
+
+### Локальна збірка у Windows
+
+Встановіть [MSYS2](https://www.msys2.org/) та відкрийте **MSYS2 UCRT64** з меню «Пуск». Усі команди нижче виконуйте в цьому терміналі.
+
+Оновіть пакети:
+
+```sh
+pacman -Syu
+```
+
+Якщо MSYS2 попросить закрити термінал, відкрийте UCRT64 повторно та ще раз виконайте `pacman -Syu`. Потім встановіть залежності:
+
+```sh
+pacman -S --needed git patch make diffutils \
+  mingw-w64-ucrt-x86_64-{gcc,rust,python,python-pip,ninja,pkgconf,glib2,pixman,libgcrypt}
+```
+
+Завантажте проєкт і запустіть збірку:
+
+```sh
+git clone https://github.com/lilka-dev/emulator.git
+cd emulator
+python build.py --no-lto --jobs 4
+./dist/lilka-emulator/lilka-emulator.exe
+```
+
+Для вже завантаженого проєкту перейдіть у його теку через `cd`, наприклад `cd /c/Users/YourName/emulator`. Перша збірка потребує інтернету. Rust, GCC і бібліотеки мають бути з одного середовища UCRT64.
+
+Готова програма лежить у `dist/lilka-emulator/`. Її можна запускати через Провідник; MSYS2 для запуску не потрібен. Для перенесення на інший ПК скопіюйте всю теку: скрипт додає потрібні DLL, ROM і ліцензії. Прошивку та теку SD виберіть у програмі.

@@ -11,7 +11,7 @@ use iced::{
 use lilka_emulator::{
     audio_output::AudioOutput,
     controls::BUTTONS,
-    qemu_live::{Config, HEIGHT, Session, WIDTH},
+    qemu_live::{BRIDGE_LIBRARY, Config, EXECUTABLE, HEIGHT, Session, WIDTH},
 };
 use std::{
     path::PathBuf,
@@ -393,12 +393,20 @@ fn host_cpu_level() -> &'static str {
 }
 
 pub fn replace_process(profile: Option<&str>) -> Result<()> {
-    use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new(std::env::current_exe()?);
     if let Some(profile) = profile {
         command.args(["--profile", profile]);
     }
-    Err(command.exec().into())
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        Err(command.exec().into())
+    }
+    #[cfg(windows)]
+    {
+        command.spawn()?;
+        std::process::exit(0);
+    }
 }
 
 pub fn run() -> Result<()> {
@@ -432,17 +440,15 @@ pub fn run() -> Result<()> {
                     .take(4)
                     .map(|root| root.join("dist/lilka-emulator")),
             )
-            .find(|path| path.join("lilka-emulator").is_file())
+            .find(|path| path.join(EXECUTABLE).is_file())
             .ok_or_else(|| {
                 anyhow::anyhow!(
                     "Не знайдено QEMU backend. Запустіть Lilka з каталогу встановленої програми."
                 )
             })?;
         args = vec![
-            bundle.join("lilka-emulator").into_os_string(),
-            bundle
-                .join("liblilka_qemu_board_bridge.so")
-                .into_os_string(),
+            bundle.join(EXECUTABLE).into_os_string(),
+            bundle.join(BRIDGE_LIBRARY).into_os_string(),
             bundle.join("rom").into_os_string(),
             lilka_emulator::preferences::user_dir().into_os_string(),
         ];

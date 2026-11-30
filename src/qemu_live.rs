@@ -8,6 +8,17 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+pub const EXECUTABLE: &str = if cfg!(windows) {
+    "lilka-emulator.exe"
+} else {
+    "lilka-emulator"
+};
+pub const BRIDGE_LIBRARY: &str = if cfg!(windows) {
+    "lilka_qemu_board_bridge.dll"
+} else {
+    "liblilka_qemu_board_bridge.so"
+};
+
 #[derive(Clone)]
 pub struct Config {
     pub binary: PathBuf,
@@ -391,7 +402,6 @@ impl EmbeddedCpu {
     fn start(command: &Command) -> Result<Self> {
         use std::{
             ffi::{CString, c_char},
-            os::unix::ffi::OsStrExt,
             sync::atomic::{AtomicBool, Ordering},
         };
         static STARTED: AtomicBool = AtomicBool::new(false);
@@ -399,7 +409,10 @@ impl EmbeddedCpu {
             !STARTED.swap(true, Ordering::SeqCst),
             "QEMU requires a fresh process for another session"
         );
+        #[cfg(unix)]
         let library = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let library = libloading::os::windows::Library::this()?;
         // SAFETY: These symbols belong to the final executable and remain loaded
         // for the process lifetime. Their signatures are defined in system/main.c.
         let (run, ready, shutdown, reset) = unsafe {
@@ -414,7 +427,19 @@ impl EmbeddedCpu {
         };
         let args: Vec<CString> = std::iter::once(command.get_program())
             .chain(command.get_args())
-            .map(|arg| CString::new(arg.as_bytes()))
+            .map(|arg| -> Result<CString> {
+                #[cfg(unix)]
+                let bytes = {
+                    use std::os::unix::ffi::OsStrExt;
+                    arg.as_bytes()
+                };
+                #[cfg(windows)]
+                let bytes = arg
+                    .to_str()
+                    .context("QEMU path is not valid Unicode")?
+                    .as_bytes();
+                Ok(CString::new(bytes)?)
+            })
             .collect::<std::result::Result<_, _>>()?;
         // SAFETY: Startup is called before Iced, audio and QEMU create threads.
         // The desktop executes itself with --profile before reaching this path.
@@ -450,7 +475,10 @@ impl EmbeddedCpu {
         })
     }
     fn status(&mut self) -> Result<Option<ExitStatus>> {
+        #[cfg(unix)]
         use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
         if self.code.is_none()
             && self
                 .thread
@@ -465,6 +493,15 @@ impl EmbeddedCpu {
                     .map_err(|_| anyhow::anyhow!("CPU worker panicked"))?,
             );
         }
-        Ok(self.code.map(|code| ExitStatus::from_raw(code << 8)))
+        Ok(self.code.map(|code| {
+            #[cfg(unix)]
+            {
+                ExitStatus::from_raw(code << 8)
+            }
+            #[cfg(windows)]
+            {
+                ExitStatus::from_raw(code as u32)
+            }
+        }))
     }
 }

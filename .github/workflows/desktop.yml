@@ -23,3 +23,57 @@ jobs:
         with:
           name: lilka-emulator-linux-x86_64
           path: lilka-emulator-linux-x86_64.tar.gz
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git patch make diffutils
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-pip
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-pixman
+            mingw-w64-ucrt-x86_64-libgcrypt
+      - name: Build Windows
+        shell: msys2 {0}
+        run: python build.py --no-lto --jobs 2
+      - name: Test firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R lilka-dev/keira -p 'KeiraOS_merged_LANG_UK.bin' -D .build/test-firmware
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test portable package
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'Lilka Windows тест'
+          Copy-Item dist/lilka-emulator $folder -Recurse
+          $exe = Join-Path $folder 'lilka-emulator.exe'
+          $bridge = Join-Path $folder 'lilka_qemu_board_bridge.dll'
+          $rom = Join-Path $folder 'rom'
+          $firmware = (Resolve-Path '.build/test-firmware/KeiraOS_merged_LANG_UK.bin').Path
+          $sd = Join-Path $folder 'sd'
+          $state = Join-Path $folder 'state'
+          New-Item -ItemType Directory -Path $sd | Out-Null
+          $env:LILKA_DATA_DIR = Join-Path $folder 'data'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $exe --cpu-only --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe --host-cpu-level
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe --headless $exe $bridge $rom $firmware $sd $state menu 12
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package Windows
+        run: Compress-Archive -Path dist/lilka-emulator -DestinationPath lilka-emulator-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lilka-emulator-windows-x86_64
+          path: lilka-emulator-windows-x86_64.zip

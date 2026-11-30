@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -52,9 +54,10 @@ def main():
     parser.add_argument('--portable', action='store_true', help='Bundle shared libraries (requires patchelf)')
     args = parser.parse_args()
     darwin = sys.platform == 'darwin' and platform.machine() == 'arm64'
-    if not darwin and (sys.platform != 'linux' or platform.machine() != 'x86_64'):
-        parser.error('This integrated build currently supports Linux x86-64 and macOS arm64')
-    if darwin and args.portable:
+    windows = sys.platform == 'win32' and platform.machine().lower() in ('amd64', 'x86_64')
+    if not darwin and not windows and (sys.platform != 'linux' or platform.machine() != 'x86_64'):
+        parser.error('This build supports Linux x86-64, Windows x86-64 and macOS arm64')
+    if (darwin or windows) and args.portable:
         parser.error('--portable is only available on Linux')
     if args.jobs < 1:
         parser.error('--jobs must be positive')
@@ -80,18 +83,29 @@ def main():
     target = Path(json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--no-deps', '--format-version=1'], cwd=ROOT))['target_directory'])
     library = target / 'release/liblilka_emulator.a'
+    native_libraries = []
+    if windows:
+        result = subprocess.run(['cargo', 'rustc', '--release', '--locked', '-p', 'lilka-emulator',
+                                 '--lib', '--', '--print', 'native-static-libs'],
+                                cwd=ROOT, text=True, encoding='utf-8', capture_output=True, check=True)
+        matches = re.findall(r'native-static-libs: (.+)', result.stderr)
+        if not matches:
+            raise RuntimeError('Rust did not report its Windows link libraries')
+        native_libraries = shlex.split(matches[-1])
     build = args.qemu_build.resolve() if args.qemu_build else source / 'build'
-    configuration = [str(source / 'configure'), '--target-list=xtensa-softmmu',
+    configuration = (['sh'] if windows else []) + [(source / 'configure').as_posix(), '--target-list=xtensa-softmmu',
                      '--without-default-features', '--without-default-devices',
                      '--with-devices-xtensa=lilka', '--enable-gcrypt', '--enable-pixman',
                      '--disable-fdt', '--disable-docs', '--disable-tools',
                      '--disable-user', '--disable-werror']
-    if darwin:
-        configuration.append('--python=' + sys.executable)
+    if darwin or windows:
+        configuration.append('--python=' + Path(sys.executable).as_posix())
     options = ['-Doptimization=3', '-Ddebug=false',
                '-Db_lto=' + str(not args.no_lto).lower(),
                '-Db_lto_threads=' + str(min(args.jobs, 2)),
-               '-Dlilka_frontend=' + str(library)]
+               '-Dlilka_frontend=' + library.as_posix()]
+    if windows:
+        options.append('-Dlilka_native_libs=' + json.dumps(native_libraries))
     if not darwin:
         options.insert(-1, '-Dx86_version=1')
     stamp = build / 'lilka-build.json'
@@ -100,19 +114,22 @@ def main():
         build.mkdir(parents=True, exist_ok=True)
         run(configuration + options, build)
         stamp.write_text(json.dumps(settings))
-    run(['ninja', '-C', build, '-j', args.jobs, 'qemu-system-xtensa'])
+    backend = 'qemu-system-xtensa' + ('.exe' if windows else '')
+    run(['ninja', '-C', build, '-j', args.jobs, backend])
     destination = ROOT / 'dist/lilka-emulator'
     destination.mkdir(parents=True, exist_ok=True)
-    executable = destination / '.lilka-emulator.new'
-    shutil.copy2(build / 'qemu-system-xtensa', executable)
+    executable_name = 'lilka-emulator' + ('.exe' if windows else '')
+    executable = destination / ('.' + executable_name + '.new')
+    shutil.copy2(build / backend, executable)
     run(['strip', '-S' if darwin else '--strip-debug', executable])
     if darwin:
         run(['codesign', '--force', '--sign', '-', executable])
-    executable.replace(destination / 'lilka-emulator')
-    bridge = destination / '.liblilka_qemu_board_bridge.so.new'
-    # The frontend loads the bridge by this fixed name; dlopen accepts a Mach-O dylib under it.
-    shutil.copy2(target / ('release/liblilka_qemu_board_bridge.' + ('dylib' if darwin else 'so')), bridge)
-    bridge.replace(destination / 'liblilka_qemu_board_bridge.so')
+    executable.replace(destination / executable_name)
+    bridge_name = 'lilka_qemu_board_bridge.dll' if windows else 'liblilka_qemu_board_bridge.so'
+    bridge = destination / ('.' + bridge_name + '.new')
+    source_bridge = 'lilka_qemu_board_bridge.dll' if windows else 'liblilka_qemu_board_bridge.' + ('dylib' if darwin else 'so')
+    shutil.copy2(target / 'release' / source_bridge, bridge)
+    bridge.replace(destination / bridge_name)
     (destination / 'rom').mkdir(exist_ok=True)
     rom = destination / 'rom/esp32s3_rev0_rom.bin'
     if args.rom:
@@ -130,20 +147,24 @@ def main():
     shutil.copy2(ROOT / 'packaging/fonts.conf', destination)
     shutil.copy2(ROOT / 'LICENSE', destination)
     shutil.copy2(ROOT / 'README.md', destination)
-    metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--locked', '--format-version=1', '--filter-platform=' + ('aarch64-apple-darwin' if darwin else 'x86_64-unknown-linux-gnu')], cwd=ROOT))
-    with (destination / 'LICENSES/Rust-dependencies.txt').open('w') as output:
+    shutil.copy2(ROOT / 'BUILD.md', destination)
+    rust_target = 'x86_64-pc-windows-gnu' if windows else ('aarch64-apple-darwin' if darwin else 'x86_64-unknown-linux-gnu')
+    metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--locked', '--format-version=1', '--filter-platform=' + rust_target], cwd=ROOT))
+    with (destination / 'LICENSES/Rust-dependencies.txt').open('w', encoding='utf-8') as output:
         for package in sorted(metadata['packages'], key=lambda p: (p['name'], p['version'])):
             output.write('\n' + package['name'] + ' ' + package['version'] + '\n' + str(package['license']) + '\n')
             directory = Path(package['manifest_path']).parent
             for license in sorted(directory.iterdir()):
                 if license.is_file() and license.name.upper().startswith(('LICENSE', 'COPYING', 'NOTICE')):
-                    output.write('\n' + license.name + '\n' + license.read_text(errors='replace') + '\n')
-    if args.portable:
+                    output.write('\n' + license.name + '\n' + license.read_text(encoding='utf-8', errors='replace') + '\n')
+    if windows:
+        run([sys.executable, ROOT / 'packaging/windows.py', destination])
+    elif args.portable:
         run([sys.executable, ROOT / 'packaging/bundle.py', destination])
     else:
         shutil.rmtree(destination / 'lib', ignore_errors=True)
         (destination / 'runtime.json').unlink(missing_ok=True)
-    print('Built:', destination / 'lilka-emulator')
+    print('Built:', destination / executable_name)
 
 
 if __name__ == '__main__':

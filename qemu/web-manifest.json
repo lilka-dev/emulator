@@ -57,7 +57,7 @@
     },
     {
       "file": "hw/xtensa/lilka_board_probe.c",
-      "sha256": "e21b8c293d514acc95d8872f6c0152e503b5348d62175fa62a1e1e03aa12f2d2"
+      "sha256": "992a15e188e70ac88b1f0c8e8dbf0a11bac6042597b75626b946e7994fe53d7c"
     },
     {
       "file": "hw/xtensa/pic_cpu.c",
@@ -89,11 +89,11 @@
     },
     {
       "file": "meson.build",
-      "sha256": "6890b1495ea4773a2bc4152004e1f11de9ef2b94eb8b16de048827cb78728268"
+      "sha256": "604034b60b217d1cdc50774085eebb1bb42202da8fae6e9d56a9241f2befa4fb"
     },
     {
       "file": "meson_options.txt",
-      "sha256": "190f69e0eead5f1fded8812d9744c58a182fab5dbbeac1b3f0b173a92f00ac0a"
+      "sha256": "815e1d01c9f7c9c5edbbf4cfd64b74d18e0ca183f5c4b3fbd1a1a463f3bc9a96"
     },
     {
       "file": "os-wasm.c",
@@ -113,7 +113,7 @@
     },
     {
       "file": "system/main.c",
-      "sha256": "6af88d6460edeee601684165904c45264caa2b5f6db966efc3c8857b6157fc17"
+      "sha256": "424a4f8c20b57a19ee82beeeed63622adce0253042214126a297d735cc6c6535"
     },
     {
       "file": "system/memory.c",

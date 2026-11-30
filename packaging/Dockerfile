@@ -7,7 +7,7 @@ ENV CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup
 ENV PATH=/opt/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 WORKDIR /src
-COPY Cargo.toml Cargo.lock rust-toolchain.toml build.py LICENSE README.md ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml build.py LICENSE README.md BUILD.md ./
 COPY src src
 COPY crates crates
 COPY qemu qemu

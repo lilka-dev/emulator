@@ -1,0 +1,97 @@
+--- a/hw/xtensa/lilka_board_probe.c
++++ b/hw/xtensa/lilka_board_probe.c
+@@ -19,7 +19,37 @@
+ #include "chardev/char.h"
+ #include "chardev/char-fe.h"
+ #include "hw/misc/esp32c3_jtag.h"
++#ifdef _WIN32
++#include <windows.h>
++#define RTLD_NOW 0
++#define RTLD_LOCAL 0
++#define RTLD_DEFAULT NULL
++static void *dlopen(const char *path, int flags)
++{
++    (void)flags;
++    gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
++    if (!wide) {
++        SetLastError(ERROR_NO_UNICODE_TRANSLATION);
++        return NULL;
++    }
++    HMODULE module = LoadLibraryW((LPCWSTR)wide);
++    g_free(wide);
++    return module;
++}
++static void *dlsym(void *module, const char *name)
++{
++    return (void *)GetProcAddress(module ? module : GetModuleHandleW(NULL), name);
++}
++static const char *dlerror(void)
++{
++    static char message[96];
++    g_snprintf(message, sizeof(message), "LoadLibraryW failed: Windows error %lu",
++               (unsigned long)GetLastError());
++    return message;
++}
++#else
+ #include <dlfcn.h>
++#endif
+ 
+ typedef struct LilkaBridge LilkaBridge;
+ typedef int (*RamRead)(void *, uint32_t, uint8_t *, size_t);
+--- a/system/main.c
++++ b/system/main.c
+@@ -48,12 +48,17 @@
+ #include "sysemu/runstate.h"
+ #include "sysemu/reset.h"
+ #include "qemu/atomic.h"
++#ifdef _WIN32
++#define LILKA_EXPORT __declspec(dllexport)
++#else
++#define LILKA_EXPORT
++#endif
+ extern int lilka_desktop_main(void);
+ extern void lilka_board_shutdown(void);
+ static bool lilka_ready;
+ 
+-bool lilka_cpu_ready(void) { return qatomic_read(&lilka_ready); }
+-int lilka_cpu_run(int argc, char **argv)
++LILKA_EXPORT bool lilka_cpu_ready(void) { return qatomic_read(&lilka_ready); }
++LILKA_EXPORT int lilka_cpu_run(int argc, char **argv)
+ {
+     qemu_init(argc, argv);
+     qatomic_set(&lilka_ready, true);
+@@ -62,14 +67,14 @@
+     lilka_board_shutdown();
+     return status;
+ }
+-void lilka_cpu_shutdown(void)
++LILKA_EXPORT void lilka_cpu_shutdown(void)
+ {
+     if (!lilka_cpu_ready()) { return; }
+     bql_lock();
+     qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_QMP_QUIT);
+     bql_unlock();
+ }
+-void lilka_cpu_reset(void)
++LILKA_EXPORT void lilka_cpu_reset(void)
+ {
+     if (!lilka_cpu_ready()) { return; }
+     bql_lock();
+--- a/meson.build
++++ b/meson.build
+@@ -4292,6 +4292,8 @@
+         foreach framework : ['AppKit', 'ApplicationServices', 'Carbon', 'CoreFoundation', 'CoreGraphics', 'CoreVideo', 'Foundation', 'QuartzCore']
+           lilka_link += ['-framework', framework]
+         endforeach
++      elif host_os == 'windows'
++        lilka_link = [get_option('lilka_frontend')] + get_option('lilka_native_libs')
+       else
+       lilka_link = [get_option('lilka_frontend'), '-ldl', '-lpthread', '-lm', '-lrt', '-lutil']
+       if cc.get_id() == 'gcc' and get_option('b_lto')
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -384,3 +384,4 @@
+        description: 'Enable stricter set of Rust warnings')
+ 
+ option('lilka_frontend', type: 'string', value: '', description: 'Rust desktop static library')
++option('lilka_native_libs', type: 'array', value: [], description: 'Rust static library system dependencies')
