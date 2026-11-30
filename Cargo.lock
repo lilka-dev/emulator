@@ -1369,8 +1369,6 @@ checksum = "0ca88d725a0a943b096803bd34e73a4437208b6077654cc4ecb2947a5f91618d"
 [[package]]
 name = "maudio"
 version = "0.1.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a8c12c69ee8b6c42705ca1ae980bbb9b0b30f278224d68849c4219a8d1430ad"
 dependencies = [
  "maudio-sys",
 ]
