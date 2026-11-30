@@ -30,9 +30,12 @@ pub fn run() -> Result<()> {
     let scenario = args[6].to_str().unwrap_or("");
     let seconds: f64 = args[7].to_str().unwrap_or("").parse()?;
     let uart_payload = match scenario {
-        "uart-repl" => concat!(r#"print("UART_REPL_OK_"..tostring(6*7).."_Привіт")"#, "\r")
-            .as_bytes()
-            .to_vec(),
+        "uart-repl" => concat!(
+            r#"print("UART_REPL_OK_"..tostring(6*7).."_Привіт")"#,
+            "\r\n"
+        )
+        .as_bytes()
+        .to_vec(),
         "uart-live" => ("-- UART chunk transfer check\n".repeat(250)
             + "print(\"UART_LIVE_OK_\"..tostring(6*7))\n")
             .into_bytes(),
