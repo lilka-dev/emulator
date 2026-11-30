@@ -105,6 +105,7 @@ def main():
                '-Db_lto_threads=' + str(min(args.jobs, 2)),
                '-Dlilka_frontend=' + library.as_posix()]
     if windows:
+        options.append('-Dprefix=' + (cache / 'install').as_posix())
         options.append('-Dlilka_native_libs=' + json.dumps(native_libraries))
     if not darwin:
         options.insert(-1, '-Dx86_version=1')
