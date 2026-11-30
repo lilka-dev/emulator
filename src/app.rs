@@ -47,22 +47,11 @@ struct App {
 }
 impl App {
     fn new(session: Session) -> Self {
-        let audio = if std::env::var_os("LILKA_QEMU_AUDIO_NULL").is_some() {
-            AudioOutput::null()
-        } else {
-            AudioOutput::new()
-        }
-        .map_err(|e| eprintln!("Audio output: {e}"))
-        .ok();
-        let worker = Some(AudioWorker::start(
-            session.ipc.clone(),
-            audio.as_ref().map(AudioOutput::sink),
-        ));
         Self {
             terminal: terminal::Terminal::new(),
             session,
-            audio,
-            worker,
+            audio: None,
+            worker: None,
             frame: image::Handle::from_rgba(
                 WIDTH as u32,
                 HEIGHT as u32,
@@ -185,9 +174,24 @@ impl App {
                 self.pulse.fill(None);
             }
             Message::Ready => {
-                self.window_ready = true;
-                if self.terminal.mode == lilka_emulator::preferences::TerminalMode::Window {
-                    return self.terminal.update(terminal::Message::Open);
+                if !self.window_ready {
+                    let audio = if std::env::var_os("LILKA_QEMU_AUDIO_NULL").is_some() {
+                        AudioOutput::null()
+                    } else {
+                        AudioOutput::new()
+                    }
+                    .map_err(|e| eprintln!("Audio output: {e}"))
+                    .ok();
+                    let worker = Some(AudioWorker::start(
+                        self.session.ipc.clone(),
+                        audio.as_ref().map(AudioOutput::sink),
+                    ));
+                    self.audio = audio;
+                    self.worker = worker;
+                    self.window_ready = true;
+                    if self.terminal.mode == lilka_emulator::preferences::TerminalMode::Window {
+                        return self.terminal.update(terminal::Message::Open);
+                    }
                 }
             }
             Message::Tick => {

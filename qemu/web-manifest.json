@@ -37,7 +37,7 @@
     },
     {
       "file": "hw/core/loader.c",
-      "sha256": "f123d76834a425e31016167ef2d05178f9ba8299553bf5437e75caf0814103ba"
+      "sha256": "cfe98078af16e05c37b99e0d881fd156a4868b24b2501e537fa320b6df052c42"
     },
     {
       "file": "hw/misc/esp_sha.c",

@@ -47,14 +47,14 @@ pub fn run() -> Result<()> {
     match scenario {
         "menu" | "reset" => {}
         "uart-repl" | "uart-live" => {
-            for ms in [7000, 7400, 7800] {
+            for ms in [13000, 13400, 13800] {
                 key(ms, 41);
             }
-            key(8400, 5);
+            key(14400, 5);
             if scenario == "uart-repl" {
-                key(9000, 41);
+                key(15000, 41);
             }
-            key(9600, 5);
+            key(15600, 5);
         }
         "multiboot" => {
             key(7000, 41);
@@ -202,7 +202,7 @@ pub fn run() -> Result<()> {
             anyhow::bail!("CPU exited {code}; {}", session.directory.display());
         }
         let stats = session.ipc.stats();
-        if stats.ticks >= 12 * 240_000_000 && uart_sent < uart_payload.len() {
+        if stats.ticks >= 18 * 240_000_000 && uart_sent < uart_payload.len() {
             uart_sent += session.ipc.send_uart(&uart_payload[uart_sent..]);
         }
         let guest_seconds = stats.ticks as f64 / 240_000_000.0;

@@ -81,7 +81,7 @@
     },
     {
       "file": "patches/qemu-windows-host.patch",
-      "sha256": "991bee41a1215405fb0414e95ac4d54a8ab8c99dbd23467a348c20675bc4e84e"
+      "sha256": "8c1e0cdb537a85a561b597cb240a13ee8bbaad3b4261bb0aca4fb9e8105f10ed"
     }
   ],
   "source_files": [
@@ -204,6 +204,22 @@
     {
       "file": "include/hw/misc/esp32c3_jtag.h",
       "sha256": "cb90abf11336a11bf1a853b5b39d82d39878205a4289c1da91cec887c32a1c17"
+    },
+    {
+      "file": "system/datadir.c",
+      "sha256": "265ad07d1ed0b0db596fe820ce0e2c49bb665daf142ffc244d2273302151f478"
+    },
+    {
+      "file": "block/file-win32.c",
+      "sha256": "bb2bf30e20927298f45a377d2a0992fce5b57dbb728d440ad958feeb9f01da25"
+    },
+    {
+      "file": "chardev/char-file.c",
+      "sha256": "d8084ac02a58f25b5e2122d7969aa132ea73f43f23dc69c99d01342b285f1879"
+    },
+    {
+      "file": "hw/core/loader.c",
+      "sha256": "dc2344bbb5797a927fd073888a80abecbaa4bdcac2d826a677fb7d8297dcc2ef"
     }
   ],
   "binary_sha256": "b4e32b6f1ce8b09bad3f847b0dbceab4c7a49baa6bc5c0e1cb184b0fb7d8e560",
