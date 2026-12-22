@@ -1,6 +1,6 @@
 FROM ubuntu:22.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    build-essential binutils git patch curl ca-certificates ninja-build pkg-config python3 python3-venv python3-pip python3-tomli libglib2.0-dev libpixman-1-dev libgcrypt20-dev patchelf \
+    build-essential binutils git patch curl ca-certificates ninja-build pkg-config python3 python3-venv python3-pip python3-tomli libglib2.0-dev libpixman-1-dev libgcrypt20-dev libudev-dev patchelf \
     libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxcb1 libxcb-render0 libxcb-shape0 libxcb-xfixes0 libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libasound2 \
     && rm -rf /var/lib/apt/lists/*
 ENV CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup

@@ -6,7 +6,7 @@ use iced::{
     window,
 };
 use lilka_emulator::{
-    controls::{BUTTONS, key_name},
+    controls::{BUTTONS, DEFAULT_PAD, PadButton, PadState, key_name},
     preferences::{Settings, TerminalMode, user_dir},
     profiles::Profiles,
     storage::{SdMode, atomic_write},
@@ -31,6 +31,7 @@ enum Message {
     Settings,
     TerminalMode(TerminalMode),
     Bind(usize),
+    BindPad(usize),
     Defaults,
     Event(Event),
     Close,
@@ -44,7 +45,10 @@ struct Desktop {
     settings: bool,
     binding: Option<usize>,
     pause_before_settings: bool,
+    pad_binding: Option<usize>,
+    pad: PadState,
     keys: [String; 10],
+    pad_buttons: [PadButton; 10],
     terminal_mode: TerminalMode,
 }
 
@@ -60,6 +64,41 @@ impl Desktop {
             app.sync_keys();
         }
         Ok(())
+    }
+
+    fn save_pad(&mut self) -> Result<()> {
+        atomic_write(
+            &user_dir().join("gamepad.json"),
+            &serde_json::to_vec_pretty(&self.pad_buttons)?,
+        )?;
+        if let Some(app) = &mut self.running {
+            app.pad_buttons = self.pad_buttons;
+        }
+        Ok(())
+    }
+
+    fn gamepad(&mut self, state: PadState) -> Result<Task<Message>> {
+        let pressed = state.newly_pressed(self.pad);
+        self.pad = state;
+        if let Some(app) = &mut self.running {
+            let _ = app.update(super::Message::Gamepad(state));
+        }
+        let Some(button) = pressed else {
+            return Ok(Task::none());
+        };
+        if self.settings {
+            if let Some(index) = self.pad_binding.take() {
+                if let Some(other) = self.pad_buttons.iter().position(|&value| value == button) {
+                    self.pad_buttons.swap(index, other);
+                } else {
+                    self.pad_buttons[index] = button;
+                }
+                self.save_pad()?;
+            }
+        } else if self.running.is_none() && button == PadButton::Start {
+            return self.change(Message::Start);
+        }
+        Ok(Task::none())
     }
 
     fn firmware(&mut self) -> Result<()> {
@@ -216,10 +255,12 @@ impl Desktop {
                 super::replace_process(None)?;
                 self.settings = false;
                 self.binding = None;
+                self.pad_binding = None;
             }
             Message::Settings => {
                 self.settings = !self.settings;
                 self.binding = None;
+                self.pad_binding = None;
                 if let Some(app) = &mut self.running {
                     app.held.fill(false);
                     app.pulse.fill(None);
@@ -231,11 +272,21 @@ impl Desktop {
                     app.session.pause(app.paused);
                 }
             }
-            Message::Bind(index) => self.binding = Some(index),
+            Message::Bind(index) => {
+                self.binding = Some(index);
+                self.pad_binding = None;
+            }
+            Message::BindPad(index) => {
+                self.pad_binding = Some(index);
+                self.binding = None;
+            }
             Message::Defaults => {
                 self.keys = Settings::default().keys;
+                self.pad_buttons = DEFAULT_PAD;
                 self.save_keys()?;
+                self.save_pad()?;
             }
+            Message::Runtime(super::Message::Gamepad(state)) => return self.gamepad(state),
             Message::Runtime(super::Message::Event(event)) | Message::Event(event)
                 if self.settings =>
             {
@@ -288,6 +339,8 @@ impl Desktop {
         } else {
             Subscription::batch([
                 iced::event::listen().map(Message::Event),
+                super::gamepad::subscription()
+                    .map(|state| Message::Runtime(super::Message::Gamepad(state))),
                 window::close_requests().map(|_| Message::Close),
             ])
         }
@@ -329,8 +382,9 @@ impl Desktop {
                     Message::TerminalMode
                 ),
                 text("Керування").size(23),
-                text("Натисніть кнопку, а потім потрібну клавішу.").width(Length::Fill),
-                text("P — пауза, F5 — перезапуск.")
+                text("Оберіть клавішу або кнопку геймпада, а потім натисніть нову.")
+                    .width(Length::Fill),
+                text("P — пауза, F5 — перезапуск. Лівий стік дублює хрестовину.")
             ]
             .spacing(12)
             .width(Length::Fill);
@@ -343,7 +397,15 @@ impl Desktop {
                         } else {
                             &self.keys[i]
                         }))
-                        .on_press(Message::Bind(i))
+                        .width(200)
+                        .on_press(Message::Bind(i)),
+                        button(text(if self.pad_binding == Some(i) {
+                            "Натисніть кнопку…"
+                        } else {
+                            self.pad_buttons[i].label()
+                        }))
+                        .width(200)
+                        .on_press(Message::BindPad(i))
                     ]
                     .spacing(12),
                 );
@@ -451,6 +513,11 @@ pub fn run(session: Option<super::Session>) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::default().keys,
         Err(error) => return Err(error.into()),
     };
+    let pad_buttons = match std::fs::read(user_dir().join("gamepad.json")) {
+        Ok(bytes) => serde_json::from_slice(&bytes).context("Пошкоджені налаштування геймпада")?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => DEFAULT_PAD,
+        Err(error) => return Err(error.into()),
+    };
     let initial = std::cell::RefCell::new(Some((profiles, keys, session)));
     iced::daemon(
         move || {
@@ -459,6 +526,7 @@ pub fn run(session: Option<super::Session>) -> Result<()> {
             let running = session.map(|session| {
                 let mut app = App::new(session);
                 app.keys = keys.clone();
+                app.pad_buttons = pad_buttons;
                 app
             });
             let (_, open) = window::open(super::window_settings());
@@ -471,7 +539,10 @@ pub fn run(session: Option<super::Session>) -> Result<()> {
                     settings: false,
                     binding: None,
                     pause_before_settings: false,
+                    pad_binding: None,
+                    pad: PadState::default(),
                     keys,
+                    pad_buttons,
                     terminal_mode: Settings::load().terminal,
                 },
                 open.map(|_| {

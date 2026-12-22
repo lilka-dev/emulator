@@ -1,4 +1,5 @@
 mod audio;
+mod gamepad;
 mod launcher;
 mod terminal;
 use anyhow::{Context, Result, ensure};
@@ -10,7 +11,7 @@ use iced::{
 };
 use lilka_emulator::{
     audio_output::AudioOutput,
-    controls::BUTTONS,
+    controls::{BUTTONS, DEFAULT_PAD, PadButton, PadState},
     qemu_live::{BRIDGE_LIBRARY, Config, EXECUTABLE, HEIGHT, Session, WIDTH},
 };
 use std::{
@@ -24,6 +25,7 @@ enum Message {
     Tick,
     Ready,
     Event(Event),
+    Gamepad(PadState),
     Tap(usize),
     Pause,
     Reset,
@@ -44,6 +46,8 @@ struct App {
     error: Option<String>,
     window_ready: bool,
     keys: [String; 10],
+    pad: PadState,
+    pad_buttons: [PadButton; 10],
 }
 impl App {
     fn new(session: Session) -> Self {
@@ -65,6 +69,8 @@ impl App {
             error: None,
             window_ready: false,
             keys: lilka_emulator::preferences::Settings::default().keys,
+            pad: PadState::default(),
+            pad_buttons: DEFAULT_PAD,
         }
     }
     fn subscription(&self) -> Subscription<Message> {
@@ -80,6 +86,7 @@ impl App {
                 }
             }),
             window::close_requests().map(Message::Close),
+            gamepad::subscription().map(Message::Gamepad),
             if self.window_ready {
                 Subscription::none()
             } else {
@@ -92,9 +99,10 @@ impl App {
             if self.pulse[i].is_some_and(|at| Instant::now() >= at) {
                 self.pulse[i] = None;
             }
+            let pad = !self.paused && self.pad.is_pressed(self.pad_buttons[i]);
             self.session
                 .ipc
-                .set_pin(*pin, !(self.held[i] || self.pulse[i].is_some()));
+                .set_pin(*pin, !(self.held[i] || pad || self.pulse[i].is_some()));
         }
     }
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -140,6 +148,7 @@ impl App {
                     self.audio.as_ref().map(AudioOutput::sink),
                 ));
             }
+            Message::Gamepad(state) => self.pad = state,
             Message::Tap(i) if !self.paused => {
                 self.pulse[i] = Some(Instant::now() + Duration::from_millis(120));
             }

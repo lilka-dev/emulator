@@ -32,19 +32,19 @@ Ubuntu / Debian:
 sudo apt update
 sudo apt install --no-install-recommends \
   build-essential binutils git patch curl ca-certificates ninja-build pkg-config \
-  python3 python3-venv python3-pip libglib2.0-dev libpixman-1-dev libgcrypt20-dev
+  python3 python3-venv python3-pip libglib2.0-dev libpixman-1-dev libgcrypt20-dev libudev-dev
 ```
 
 openSUSE Tumbleweed:
 
 ```sh
 sudo zypper install gcc gcc-c++ make binutils git patch curl ca-certificates \
-  ninja pkgconf-pkg-config python3 python3-pip glib2-devel libpixman-1-0-devel libgcrypt-devel
+  ninja pkgconf-pkg-config python3 python3-pip glib2-devel libpixman-1-0-devel libgcrypt-devel systemd-devel
 ```
 
 Для Python старіше 3.11 також потрібен `python3-tomli` (у Ubuntu 22.04: `sudo apt install python3-tomli`).
 
-Заголовки ALSA, udev, X11, Wayland, libfdt, GTK, SDL, RDMA та Python для цієї збірки не потрібні. Бібліотеки графічного сеансу й аудіо завантажуються під час роботи. Мінімальний контейнер без робочого столу потребує їхніх runtime-пакетів; повний перелік для пакування є в `packaging/Dockerfile`.
+`libudev` потрібна для геймпадів. Заголовки ALSA, X11, Wayland, libfdt, GTK, SDL, RDMA та Python для цієї збірки не потрібні. Бібліотеки графічного сеансу й аудіо завантажуються під час роботи. Мінімальний контейнер без робочого столу потребує їхніх runtime-пакетів; повний перелік для пакування є в `packaging/Dockerfile`.
 
 Якщо Rust ще не встановлений:
 

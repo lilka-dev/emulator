@@ -114,6 +114,10 @@ def main():
                      '--disable-user', '--disable-werror']
     if darwin or windows:
         configuration.append('--python=' + Path(sys.executable).as_posix())
+    if darwin:
+        configuration.append('--extra-ldflags=-framework IOKit')
+    elif not windows:
+        configuration.append('--extra-ldflags=-Wl,--push-state,--no-as-needed -ludev -Wl,--pop-state')
     options = ['-Doptimization=3', '-Ddebug=false',
                '-Db_lto=' + str(not args.no_lto).lower(),
                '-Db_lto_threads=' + str(min(args.jobs, 2)),

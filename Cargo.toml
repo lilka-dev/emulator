@@ -18,7 +18,7 @@ crate-type = ["rlib", "staticlib"]
 [features]
 default = ["desktop"]
 # The native iced desktop that embeds QEMU and dlopens the board bridge.
-desktop = ["dep:libloading", "dep:iced", "dep:rfd", "dep:maudio"]
+desktop = ["dep:libloading", "dep:iced", "dep:rfd", "dep:maudio", "dep:gilrs"]
 # The browser build: QEMU, this crate and the board bridge in one wasm module.
 web = ["dep:lilka-qemu-board-bridge"]
 
@@ -33,6 +33,7 @@ iced = { version = "0.14", default-features = false, features = ["tiny-skia", "i
 rfd = { version = "0.17", optional = true }
 maudio = { version = "0.1.15", optional = true }
 lilka-qemu-board-bridge = { path = "crates/lilka-qemu-bridge", default-features = false, optional = true }
+gilrs = { version = "0.11.2", optional = true }
 
 [patch.crates-io]
 maudio = { path = "vendor/maudio" }
