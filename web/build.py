@@ -264,7 +264,8 @@ def build_qemu(source, library, env, jobs, build):
         build.mkdir(parents=True, exist_ok=True)
         run(configuration + options, build, env)
         stamp.write_text(json.dumps(settings))
-    run(['ninja', '-C', build, '-j', jobs, 'qemu-system-xtensa.js'], build, env)
+    # Meson leaves -O off the link line, and that is where Emscripten runs wasm-opt.
+    run(['ninja', '-C', build, '-j', jobs, 'qemu-system-xtensa.js'], build, env | {'EMCC_CFLAGS': '-O3'})
     return build
 
 

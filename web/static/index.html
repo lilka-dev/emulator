@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lilka Emulator</title>
+<title>Лілка — емулятор</title>
+<meta name="description" content="Емулятор консолі Лілка v2 у браузері">
 <link rel="icon" href="lilka.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/Keira-6x13.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>
   // Threads need SharedArrayBuffer, which needs cross-origin isolation. A host
@@ -21,30 +23,37 @@
 </script>
 <script type="module" src="app.js"></script>
 </head>
-<body>
-<header>
-  <img src="lilka.svg" alt="" width="32" height="32">
-  <h1>Lilka Emulator</h1>
-  <span id="status" class="status">Завантаження…</span>
+<body data-state="loading">
+<header class="topbar">
+  <span class="flag flag-blue" aria-hidden="true"></span>
+  <span class="flag flag-yellow" aria-hidden="true"></span>
+  <a class="brand" href="./"><img src="lilka.svg" alt="" width="24" height="24"><h1>Емулятор</h1></a>
+  <nav>
+    <a href="https://catalog.lilka.dev/">Каталог</a>
+    <a href="https://docs.lilka.dev">Документація</a>
+  </nav>
 </header>
 
 <main>
   <section class="device" aria-label="Пристрій">
-    <div class="dpad">
-      <button data-button="up" aria-label="Вгору">▲</button>
-      <button data-button="left" aria-label="Вліво">◀</button>
-      <button data-button="right" aria-label="Вправо">▶</button>
-      <button data-button="down" aria-label="Вниз">▼</button>
+    <div class="pad">
+      <button class="up" data-button="up" aria-label="Вгору">↑</button>
+      <button class="left" data-button="left" aria-label="Вліво">←</button>
+      <button class="right" data-button="right" aria-label="Вправо">→</button>
+      <button class="down" data-button="down" aria-label="Вниз">↓</button>
     </div>
-    <div class="screen">
-      <canvas id="screen" width="280" height="240" tabindex="0" aria-label="Екран Lilka"></canvas>
-      <div id="overlay" class="overlay">Оберіть прошивку й натисніть «Запустити»</div>
+    <div class="display">
+      <canvas id="screen" width="280" height="240" tabindex="0" aria-label="Екран Лілки"></canvas>
+      <div id="overlay">
+        <p id="message">Завантаження…</p>
+        <button id="action" class="btn btn-primary" hidden></button>
+      </div>
     </div>
-    <div class="actions">
-      <button data-button="c">C</button>
-      <button data-button="d">D</button>
-      <button data-button="a">A</button>
-      <button data-button="b">B</button>
+    <div class="pad">
+      <button class="up" data-button="c">C</button>
+      <button class="left" data-button="d">D</button>
+      <button class="right" data-button="a">A</button>
+      <button class="down" data-button="b">B</button>
     </div>
     <div class="system">
       <button data-button="select">Select</button>
@@ -52,56 +61,77 @@
     </div>
   </section>
 
-  <section class="panel">
-    <div class="row">
-      <button id="run" class="primary" disabled>Запустити</button>
-      <button id="pause" disabled>Пауза</button>
-      <button id="reset" disabled>Перезапуск</button>
-      <button id="stop" disabled>Зупинити й зберегти</button>
-    </div>
-
-    <fieldset id="setup">
-      <legend>Профіль</legend>
-      <div class="row">
-        <button id="latest" class="primary">Завантажити останню KeiraOS</button>
-        <select id="latest-language" aria-label="Мова KeiraOS">
-          <option value="LANG_UK">українською</option>
-          <option value="LANG_EN">англійською</option>
-        </select>
-      </div>
-      <label class="file">…або власна прошивка (.bin, з таблицею розділів)
-        <input id="firmware" type="file" accept=".bin">
-      </label>
-      <p id="firmware-name" class="hint">Прошивку ще не обрано.</p>
-      <label class="file">Застосунок (.bin) — встановлюється в новий сеанс
-        <input id="app" type="file" accept=".bin">
-      </label>
-      <label class="file">Додати файли на SD-карту (тека)
-        <input id="sd" type="file" webkitdirectory multiple>
-      </label>
-      <p id="sd-summary" class="hint"></p>
-      <div class="row">
-        <button id="sd-export">Завантажити SD як ZIP</button>
-        <button id="sd-clear">Очистити SD</button>
-        <button id="new-session">Новий сеанс</button>
-      </div>
-      <label>Потоки процесора
-        <select id="threads">
-          <option value="multi">2 — по ядру на потік (швидше)</option>
-          <option value="single">1 — обидва ядра по черзі</option>
-        </select>
-      </label>
-    </fieldset>
-
-    <p class="hint">Клавіші: стрілки, Z/X/C/V — A/B/C/D, Tab — Select, Enter — Start; P — пауза, F5 — перезапуск.
-      Прошивка, стан флеш-пам'яті й SD зберігаються в цьому браузері; зміни на SD записуються під час «Зупинити й зберегти».
-      Wi-Fi у браузері недоступний.</p>
-
-    <details>
-      <summary>UART</summary>
-      <pre id="uart"></pre>
-    </details>
+  <section class="controls" aria-label="Керування сеансом">
+    <button id="run" class="btn btn-primary" disabled>Запустити</button>
+    <button id="pause" class="btn" disabled>Пауза</button>
+    <button id="reset" class="btn" disabled>Перезапуск</button>
+    <button id="stop" class="btn" disabled>Зупинити й зберегти</button>
+    <span id="status" role="status">Завантаження…</span>
   </section>
+
+  <fieldset id="setup" disabled>
+    <section class="card">
+      <h2>Прошивка</h2>
+      <p id="firmwareName" class="hint">Прошивку ще не обрано.</p>
+      <div class="row">
+        <button id="latest" class="btn">Остання KeiraOS</button>
+        <select id="language" aria-label="Мова KeiraOS">
+          <option value="LANG_UK">Українська</option>
+          <option value="LANG_EN">English</option>
+        </select>
+      </div>
+      <label class="file">Власна прошивка (.bin)<input id="firmware" type="file" accept=".bin"></label>
+      <p class="hint">Потрібен повний образ із таблицею розділів.</p>
+    </section>
+
+    <section class="card">
+      <h2>SD-карта</h2>
+      <p id="sdSummary" class="hint"></p>
+      <label class="file">Додати теку<input id="sd" type="file" webkitdirectory multiple></label>
+      <div class="row">
+        <button id="sdExport" class="btn">Зберегти ZIP</button>
+        <button id="sdClear" class="btn">Очистити</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Сеанс</h2>
+      <label class="file">Застосунок (.bin)<input id="app" type="file" accept=".bin"></label>
+      <p id="appName" class="hint">Встановлюється в новий сеанс.</p>
+      <label class="field">Потоки процесора
+        <select id="threads">
+          <option value="multi">2 — швидше</option>
+          <option value="single">1 — ядра по черзі</option>
+        </select>
+      </label>
+      <button id="newSession" class="btn">Новий сеанс</button>
+    </section>
+  </fieldset>
+
+  <section class="card keys">
+    <h2>Клавіші</h2>
+    <dl>
+      <div><dt>← ↑ ↓ →</dt><dd>напрямок</dd></div>
+      <div><dt>Z X C V</dt><dd>A B C D</dd></div>
+      <div><dt>Tab</dt><dd>Select</dd></div>
+      <div><dt>Enter</dt><dd>Start</dd></div>
+      <div><dt>P</dt><dd>пауза</dd></div>
+      <div><dt>F5</dt><dd>перезапуск</dd></div>
+    </dl>
+    <p class="hint">Прошивка, флеш-пам'ять і SD зберігаються в цьому браузері. Зміни на SD записуються під час
+      «Зупинити й зберегти». Wi-Fi у браузері недоступний.</p>
+  </section>
+
+  <details class="card">
+    <summary>UART</summary>
+    <pre id="uart"></pre>
+  </details>
 </main>
+
+<footer>
+  <a href="https://lilka.dev">lilka.dev</a>
+  <a href="https://github.com/lilka-dev/emulator">GitHub</a>
+  <a href="https://flasher.lilka.dev">Прошивач</a>
+</footer>
 </body>
 </html>

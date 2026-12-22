@@ -114,6 +114,8 @@ python3.11 web/serve.py   # http://localhost:8080
 
 Rust-частина збирається як одна статична бібліотека: `cargo build -p lilka-emulator --target wasm32-unknown-emscripten --no-default-features --features web` з `-Zbuild-std` (std перезбирається з атомарними операціями для спільної пам'яті потоків). Результат — `dist/web`: `qemu-system-xtensa.js/.wasm`, сторінка, ROM та ліцензії.
 
+Сторінка (`web/static`) — звичайні ES-модулі без збирача. `emulator.js` — єдине місце, що знає про QEMU, `live.js` описує спільну пам'ять плати (її ж бере `web/test/boot.mjs`), `storage.js` відповідає за IndexedDB і SD, `screen.js`, `input.js` та `audio.js` — за екран, кнопки й звук, `app.js` їх з'єднує. Вигляд повторює lilka.dev; шрифти Keira взято з [lilka-dev/sdk](https://github.com/lilka-dev/sdk).
+
 Сторінка потребує `SharedArrayBuffer`, тому сервер має надсилати заголовки `Cross-Origin-Opener-Policy: same-origin` і `Cross-Origin-Embedder-Policy: require-corp` (`web/serve.py` так робить). Для хостингу без власних заголовків (наприклад, GitHub Pages) їх додає `coi-serviceworker.js`; потрібен HTTPS або localhost, а перше відкриття сторінки один раз перезавантажує її.
 
 Сайт статичний: workflow `Web` збирає `dist/web`, перевіряє запуск KeiraOS і після пушу в основну гілку публікує його на GitHub Pages. Один раз увімкніть це в налаштуваннях репозиторію: Settings → Pages → Source: GitHub Actions.

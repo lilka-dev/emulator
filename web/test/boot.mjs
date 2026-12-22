@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Live, Status } from '../static/live.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.resolve(process.env.LILKA_WEB_DIST ?? path.join(here, '../../dist/web'));
@@ -62,30 +63,25 @@ if (sdFolder) {
   }
 }
 
-const layout = JSON.parse(module.UTF8ToString(module._lilka_web_layout()));
-const base = module._lilka_web_live();
-const memory = module.HEAPU8.buffer;
-const words = new BigUint64Array(memory, base, layout.size / 8);
-const u32 = new Uint32Array(memory, base, layout.size / 4);
-const read64 = (offset) => Number(Atomics.load(words, offset / 8));
+const live = new Live(module);
+const { layout } = live;
 
 const started = performance.now();
 module.callMain(argv);
 
 // Drain the PCM ring like the page does, every 10 ms.
 const audio = [];
-const ring = new Uint32Array(memory, base + layout.audio, layout.audio_capacity);
 const drain = () => {
-  const head = Atomics.load(words, layout.audio_head / 8);
-  const tail = Atomics.load(words, layout.audio_tail / 8);
+  const head = Atomics.load(live.u64, layout.audio_head / 8);
+  const tail = Atomics.load(live.u64, layout.audio_tail / 8);
   const count = Number(head - tail);
   if (!count) return;
   if (audioOut) {
     const chunk = new Uint32Array(count);
-    for (let i = 0; i < count; i++) chunk[i] = ring[Number((tail + BigInt(i)) % BigInt(layout.audio_capacity))];
+    for (let i = 0; i < count; i++) chunk[i] = live.pcm[Number((tail + BigInt(i)) % BigInt(layout.audio_capacity))];
     audio.push(chunk);
   }
-  Atomics.store(words, layout.audio_tail / 8, head);
+  Atomics.store(live.u64, layout.audio_tail / 8, head);
 };
 // An undrained ring fills in 2 s and stops the trace's frame count.
 const drainer = audioOut || audioTrace ? setInterval(drain, 10) : null;
@@ -93,26 +89,26 @@ const drainer = audioOut || audioTrace ? setInterval(drain, 10) : null;
 // Production timeline of the PCM ring, for web/test/audio.mjs.
 const trace = [];
 const tracer = audioTrace ? setInterval(() => trace.push(
-  `${(performance.now() - started).toFixed(1)},${read64(layout.audio_head)},${(read64(layout.time) / 240e3).toFixed(2)}`), 5) : null;
+  `${(performance.now() - started).toFixed(1)},${live.wide(layout.audio_head)},${(live.guestSeconds * 1000).toFixed(2)}`), 5) : null;
 
 // Scripted presses: active-low pins, each held for 120 guest milliseconds.
-const input = new Uint32Array(memory, base + layout.input, 2);
-const setPin = (pin, high) => (high ? Atomics.or : Atomics.and)(input, pin >> 5, high ? 1 << (pin & 31) : ~(1 << (pin & 31)));
 const presser = keys.length ? setInterval(() => {
-  const ms = read64(layout.time) / 240e3;
+  const ms = live.guestSeconds * 1000;
   for (const key of keys) {
-    if (!key.down && ms >= key[0]) { setPin(key[1], false); key.down = true; }
-    if (key.down && !key.up && ms >= key[0] + 120) { setPin(key[1], true); key.up = true; }
+    if (!key.down && ms >= key[0]) { live.setPin(key[1], false); key.down = true; }
+    if (key.down && !key.up && ms >= key[0] + 120) { live.setPin(key[1], true); key.up = true; }
   }
   if (keys.every((key) => key.up)) clearInterval(presser);
 }, 5) : null;
 
+const screenLit = () => new Uint32Array(live.memory, live.base + layout.pixels, layout.width * layout.height)
+  .some((pixel) => (pixel & 0xffffff) !== 0);
+
 // When the screen first shows something other than black.
 let firstPicture = null;
 const watcher = setInterval(() => {
-  const pixels = new Uint32Array(memory, base + layout.pixels, layout.width * layout.height);
-  if (pixels.some((pixel) => (pixel & 0xffffff) !== 0)) {
-    firstPicture = { wall: (performance.now() - started) / 1000, guest: read64(layout.time) / 240e6 };
+  if (screenLit()) {
+    firstPicture = { wall: (performance.now() - started) / 1000, guest: live.guestSeconds };
     console.log(`first picture: wall ${firstPicture.wall.toFixed(1)}s guest ${firstPicture.guest.toFixed(2)}s`);
     clearInterval(watcher);
   }
@@ -124,20 +120,19 @@ const deadline = started + Number(seconds) * 1000;
 while (performance.now() < deadline) {
   await new Promise((resolve) => setTimeout(resolve, 2000));
   const now = performance.now();
-  const guest = read64(layout.time) / 240e6;
-  const status = Atomics.load(u32, layout.status / 4);
-  const frames = read64(layout.frame) / 2;
-  const pixels = new Uint32Array(memory, base + layout.pixels, layout.width * layout.height);
-  lit ||= pixels.some((pixel) => (pixel & 0xffffff) !== 0);
+  const guest = live.guestSeconds;
+  const { status } = live;
+  const frames = live.wide(layout.frame) / 2;
+  lit ||= screenLit();
   const speed = (guest - last.guest) / ((now - last.wall) / 1000);
   console.log(`wall ${((now - started) / 1000).toFixed(1)}s  guest ${guest.toFixed(3)}s  ` +
     `speed ${(speed * 100).toFixed(1)}%  frames ${frames}  status ${status}  lit ${lit}`);
   last = { wall: now, guest };
-  if (status >= 3) break;
+  if (live.ended) break;
 }
 
 const STATUS = ['starting', 'running', 'paused', 'finished', 'failed'];
-const finalStatus = Atomics.load(u32, layout.status / 4);
+const finalStatus = live.status;
 console.log(`final status: ${STATUS[finalStatus] ?? finalStatus}`);
 if (audioTrace) {
   clearInterval(tracer);
@@ -152,7 +147,7 @@ if (audioOut) {
 }
 if (frameOut) {
   const { width, height } = layout;
-  const rgba = new Uint8Array(memory, base + layout.pixels, width * height * 4);
+  const rgba = live.pixels;
   const ppm = Buffer.alloc(width * height * 3);
   for (let i = 0; i < width * height; i++) rgba.slice(i * 4, i * 4 + 3).forEach((v, c) => (ppm[i * 3 + c] = v));
   fs.writeFileSync(frameOut, Buffer.concat([Buffer.from(`P6\n${width} ${height}\n255\n`), ppm]));
@@ -164,7 +159,7 @@ try {
 } catch {
   console.log('--- no UART log ---');
 }
-const alive = finalStatus === 1 || finalStatus === 2;
+const alive = finalStatus === Status.RUNNING || finalStatus === Status.PAUSED;
 if (!lit) console.error('FAIL: the display stayed black');
 if (!alive) console.error(`FAIL: the emulator was ${STATUS[finalStatus] ?? finalStatus} at the end, not running`);
 process.exit(lit && alive ? 0 : 1);

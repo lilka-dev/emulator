@@ -1,94 +1,170 @@
+/* Follows the look of lilka.dev and flasher.lilka.dev: KeiraOS colors, square
+   shapes, the menu's corner flags and Keira's bitmap fonts. One font pixel is one
+   CSS pixel at 13, 15 and 20px: use only those sizes or whole multiples. */
+@font-face { font-family: 'Keira 6x13'; src: url('fonts/Keira-6x13.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Keira 9x15'; src: url('fonts/Keira-9x15.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Keira 10x20'; src: url('fonts/Keira-10x20.woff2') format('woff2'); font-display: swap; }
+
 :root {
-  color-scheme: light dark;
-  --bg: #f4f4f2;
-  --fg: #1d1d1b;
-  --muted: #6b6b66;
-  --panel: #ffffff;
-  --line: #d9d9d4;
-  --body: #2a2a2a;
-  --key: #3b3b3b;
-  --key-fg: #f2f2f2;
-  --accent: #e8622c;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+  --background: #000;
+  --surface: #111;
+  --surface-2: #1c1c1c;
+  --border: #393c39;
+  --border-strong: #838183;
+  --text: #fff;
+  --text-muted: #bdbebd;
+  --accent: #c8400a;
+  --accent-ink: #ff6920;
+  --flag-blue: #00f;
+  --flag-yellow: #ff0;
+  --flag: 48px;
+  --key: 56px;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Ubuntu, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+  --small: 13px/16px 'Keira 6x13', ui-monospace, monospace;
+  --medium: 15px/20px 'Keira 9x15', ui-monospace, monospace;
+  --large: 20px/24px 'Keira 10x20', ui-monospace, monospace;
+  --title: 26px/40px 'Keira 6x13', ui-monospace, monospace;
 }
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    --bg: #161615;
-    --fg: #ececea;
-    --muted: #9a9a94;
-    --panel: #1f1f1e;
-    --line: #34342f;
-    --body: #303030;
-    --key: #4a4a4a;
+    color-scheme: light;
+    --background: #f4f4f0;
+    --surface: #fff;
+    --surface-2: #eaeae4;
+    --border: #d5d2d5;
+    --text: #000;
+    --text-muted: #6a696a;
+    --accent-ink: #b84300;
   }
 }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); }
-header {
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px 20px; border-bottom: 1px solid var(--line);
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body {
+  min-height: 100vh; display: flex; flex-direction: column;
+  background: var(--background); color: var(--text); font: 16px/24px var(--font-sans);
 }
-header h1 { font-size: 18px; margin: 0; font-weight: 600; }
-.status { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-main {
-  display: flex; flex-wrap: wrap; gap: 24px; justify-content: center;
-  padding: 24px 16px;
+::selection { background: var(--accent); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+
+/* Keira's status strip: black in both themes. */
+.topbar {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  height: 48px; padding: 0 calc(var(--flag) + 8px); background: #000; color: #fff;
 }
+.topbar a { color: #fff; text-decoration: none; }
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand h1 { font: var(--title); }
+nav { display: flex; gap: 16px; font: var(--small); }
+nav a:hover { color: var(--flag-yellow); }
+.flag { position: absolute; top: 0; width: var(--flag); height: var(--flag); pointer-events: none; }
+.flag-blue { left: 0; background: var(--flag-blue); clip-path: polygon(0 0, 100% 0, 0 100%); }
+.flag-yellow { right: 0; background: var(--flag-yellow); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+
+main { flex: 1; width: 100%; max-width: 1024px; margin: 0 auto; padding: 24px 16px 0; display: grid; gap: 8px; }
+h2 { font: var(--large); font-weight: 400; }
+.hint { color: var(--text-muted); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* The device stays dark in both themes, like Keira's screen. */
 .device {
-  display: grid; align-items: center; gap: 16px 20px;
-  grid-template-columns: auto auto auto;
-  grid-template-areas: "dpad screen actions" ". system .";
-  background: var(--body); padding: 24px; border-radius: 28px;
+  display: grid; align-items: center; justify-content: center; gap: 16px 24px;
+  grid-template: 'dpad display actions' auto '. system .' auto / auto minmax(0, 560px) auto;
+  padding: 24px; background: #111; border: 1px solid #393c39;
   touch-action: none; user-select: none; -webkit-user-select: none;
 }
-.screen { grid-area: screen; position: relative; line-height: 0; }
-canvas {
-  width: 560px; max-width: 100%; aspect-ratio: 280 / 240; background: #000;
-  image-rendering: pixelated; border-radius: 6px; outline: none;
+.display { grid-area: display; position: relative; border: 2px solid #393c39; background: #000; }
+canvas { display: block; width: 100%; aspect-ratio: 280 / 240; image-rendering: pixelated; outline: none; }
+.display:has(canvas:focus-visible) { border-color: #ff6920; }
+#overlay {
+  position: absolute; inset: 0; overflow: auto; padding: 16px;
+  display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px;
+  background: rgb(0 0 0 / 80%); color: #fff; font: var(--medium); text-align: center;
 }
-canvas:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
-.overlay {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  padding: 24px; text-align: center; line-height: 1.4;
-  color: #d8d8d8; background: rgb(0 0 0 / 70%); border-radius: 6px; font-size: 15px;
+#message { white-space: pre-line; overflow-wrap: anywhere; }
+
+.device [data-button] {
+  height: var(--key); border: 2px solid #838183; background: #1c1c1c; color: #fff;
+  font: var(--large); cursor: pointer; touch-action: none;
 }
-.overlay[hidden] { display: none; }
-.device button {
-  background: var(--key); color: var(--key-fg); border: 0; font-weight: 600;
-  border-radius: 50%; width: 52px; height: 52px; font-size: 16px; cursor: pointer;
-}
-.device button.held { background: var(--accent); }
-.dpad { grid-area: dpad; display: grid; grid-template: repeat(3, 52px) / repeat(3, 52px); gap: 4px; }
-.dpad [data-button="up"] { grid-area: 1 / 2; }
-.dpad [data-button="left"] { grid-area: 2 / 1; }
-.dpad [data-button="right"] { grid-area: 2 / 3; }
-.dpad [data-button="down"] { grid-area: 3 / 2; }
-.dpad button { border-radius: 10px; }
-.actions { grid-area: actions; display: grid; grid-template: repeat(2, 52px) / repeat(2, 52px); gap: 10px; }
+.device [data-button]:hover { border-color: #fff; }
+.device [data-button].held { background: var(--accent); border-color: var(--accent); }
+.pad { display: grid; grid-template: repeat(3, var(--key)) / repeat(3, var(--key)); }
+.pad:first-child { grid-area: dpad; }
+.pad:nth-of-type(3) { grid-area: actions; }
+.pad .up { grid-area: 1 / 2; }
+.pad .left { grid-area: 2 / 1; }
+.pad .right { grid-area: 2 / 3; }
+.pad .down { grid-area: 3 / 2; }
 .system { grid-area: system; display: flex; gap: 16px; justify-content: center; }
-.system button { width: auto; height: 32px; padding: 0 16px; border-radius: 16px; font-size: 13px; }
-.panel {
-  flex: 0 1 420px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;
+.system [data-button] { height: 32px; padding: 0 16px; font: var(--medium); }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 24px; }
+#status { margin-left: auto; color: var(--text-muted); font: var(--small); }
+[data-state='loading'] #status::after, [data-state='starting'] #status::after, [data-state='stopping'] #status::after {
+  content: ''; display: inline-block; width: 6px; height: 13px; margin-left: 6px; vertical-align: top;
+  background: var(--accent-ink); animation: blink 1s steps(1) infinite;
 }
-.row { display: flex; flex-wrap: wrap; gap: 8px; }
-.panel button, select {
-  font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer;
+@keyframes blink { 50% { visibility: hidden; } }
+
+.btn, .file, select {
+  display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px;
+  border: 2px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+  font: var(--medium); white-space: nowrap; cursor: pointer;
 }
-.panel button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.panel button:disabled { opacity: 0.45; cursor: default; }
-fieldset { border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 10px; }
-fieldset:disabled { opacity: 0.55; }
-legend { font-weight: 600; padding: 0 4px; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-.hint { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.45; }
-details summary { cursor: pointer; font-size: 14px; }
+select { padding: 0 8px; }
+.btn:hover:enabled, .file:hover { background: var(--surface); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover:enabled { background: var(--accent); filter: brightness(1.1); }
+:disabled { cursor: default; }
+.btn:disabled, #setup:disabled :is(.file, select) { opacity: 0.45; cursor: default; }
+#setup:disabled .btn { opacity: 0.45; }
+.file { position: relative; align-self: start; }
+.file:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: inherit; }
+.file input::file-selector-button { cursor: inherit; }
+.field { display: grid; gap: 4px; color: var(--text-muted); font-size: 14px; line-height: 20px; }
+
+#setup { border: 0; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+  min-width: 0; padding: 16px; background: var(--surface); border: 1px solid var(--border);
+}
+.keys dl { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.keys dl div { display: flex; align-items: center; gap: 8px; }
+.keys dt { padding: 2px 6px; background: var(--surface-2); border: 1px solid var(--border-strong); font: var(--small); }
+.keys dd { color: var(--text-muted); font-size: 14px; line-height: 20px; }
+details.card { display: block; }
+summary { font: var(--medium); cursor: pointer; }
 pre {
-  max-height: 260px; overflow: auto; font-size: 11px; line-height: 1.35;
-  background: var(--bg); padding: 8px; border-radius: 8px; white-space: pre-wrap;
+  max-height: 260px; min-height: 60px; margin-top: 12px; padding: 12px; overflow: auto;
+  background: #000; color: #fff; font: 13px/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-@media (max-width: 760px) {
-  .device { grid-template-columns: auto auto; grid-template-areas: "screen screen" "dpad actions" "system system"; padding: 16px; }
-  canvas { width: 100%; }
+
+footer {
+  display: flex; justify-content: center; gap: 24px; margin-top: 48px; padding: 24px 16px;
+  border-top: 1px solid var(--border); font: var(--small);
+}
+footer a { color: var(--text-muted); text-decoration: none; }
+footer a:hover { color: var(--text); text-decoration: underline; }
+
+@media (max-width: 960px) {
+  .device { grid-template: 'display display' auto 'dpad actions' auto 'system system' auto / 1fr 1fr; padding: 16px; }
+  .display { width: 100%; max-width: 560px; justify-self: center; }
+  .pad { justify-self: center; }
+  #setup { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  :root { --key: 48px; }
+  main { padding: 0 0 0; }
+  .device { border-width: 0 0 1px; padding: 8px 8px 16px; }
+  .controls { padding: 8px; }
+  .controls .btn { flex: 1; }
+  #status { flex-basis: 100%; margin: 0; }
+  nav { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #status::after { animation: none !important; }
 }
