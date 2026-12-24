@@ -1,0 +1,52 @@
+--- a/hw/block/m25p80.c
++++ b/hw/block/m25p80.c
+@@ -486,6 +486,7 @@
+ 
+     uint8_t *storage;
+     uint32_t size;
++    bool apps_rewritten;
+     int page_size;
+ 
+     uint8_t state;
+@@ -652,6 +653,8 @@
+     }
+     memset(s->storage + offset, 0xff, len);
+     flash_sync_area(s, offset, len);
++    /* The partition table, NVS and OTA selector end here; apps follow. */
++    s->apps_rewritten |= offset + len > 0x10000;
+ }
+ 
+ static inline void flash_sync_dirty(Flash *s, int64_t newpage)
+@@ -1707,6 +1710,24 @@
+                             m25p80_write_protect_pin_irq_handler, "WP#", 1);
+ }
+ 
++bool lilka_flash_prepare(uint8_t *flash, size_t size);
++
++/* An app the firmware installed itself (OTA, multiboot) needs the same fixes
++ * the session applies to flash before starting. */
++static void lilka_prepare_apps(Flash *s)
++{
++    if (!s->apps_rewritten || !s->blk || !blk_is_writable(s->blk)) {
++        return;
++    }
++    s->apps_rewritten = false;
++    if (lilka_flash_prepare(s->storage, s->size)) {
++        blk_drain(s->blk);
++        if (blk_pwrite(s->blk, 0, s->size, s->storage, 0) < 0) {
++            error_report("M25P80: flash write failed");
++        }
++    }
++}
++
+ static void m25p80_reset(DeviceState *d)
+ {
+     Flash *s = M25P80(d);
+@@ -1720,6 +1741,7 @@
+     s->top_bottom_bit = false;
+ 
+     reset_memory(s);
++    lilka_prepare_apps(s);
+ }
+ 
+ static int m25p80_pre_save(void *opaque)

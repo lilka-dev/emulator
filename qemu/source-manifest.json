@@ -86,6 +86,10 @@
     {
       "file": "patches/qemu-psram-dma.patch",
       "sha256": "c9de5bee5cc3395c406911db30f14629aa9667d9245ff63bb958d677da1a342b"
+    },
+    {
+      "file": "patches/qemu-app-rewrite.patch",
+      "sha256": "37e9663038eae41a0c49df5f91894673450b27b71a553481e22dd418bc10a51a"
     }
   ],
   "source_files": [

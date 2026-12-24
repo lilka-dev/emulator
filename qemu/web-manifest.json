@@ -33,7 +33,7 @@
     },
     {
       "file": "hw/block/m25p80.c",
-      "sha256": "021393952966441cf3f2a246dbe96b7560c4b0124b27e6c4038986b025a6fd2d"
+      "sha256": "eddf4bd6aee8d1b8f8d7b09657004c00f0ef83f4ea125738f711ec3aae97511c"
     },
     {
       "file": "hw/core/loader.c",
