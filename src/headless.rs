@@ -50,6 +50,8 @@ pub fn run() -> Result<()> {
     match scenario {
         "menu" | "reset" => {}
         "uart-repl" | "uart-live" => {
+            // KeiraOS 3 opens the menu from its home screen.
+            key(11500, 5);
             for ms in [13000, 13400, 13800] {
                 key(ms, 41);
             }
