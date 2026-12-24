@@ -82,6 +82,10 @@
     {
       "file": "patches/qemu-windows-host.patch",
       "sha256": "00762a0d02912fca18aebea55ef245ba4d260915845719773614c6c58c93b841"
+    },
+    {
+      "file": "patches/qemu-psram-dma.patch",
+      "sha256": "c9de5bee5cc3395c406911db30f14629aa9667d9245ff63bb958d677da1a342b"
     }
   ],
   "source_files": [
@@ -171,7 +175,7 @@
     },
     {
       "file": "hw/dma/esp_gdma.c",
-      "sha256": "9b5a85e61f42fac8b28ac4939a43f20fadbdb2ef204fa00cff87415a1c1db52f"
+      "sha256": "1417e0fd772914b9ef998bab313e7e3eb09a25a2ce31343858e58cdca4211cd7"
     },
     {
       "file": "system/main.c",

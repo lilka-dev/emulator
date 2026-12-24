@@ -1,0 +1,40 @@
+--- a/hw/dma/esp_gdma.c
++++ b/hw/dma/esp_gdma.c
+@@ -12,6 +12,7 @@
+ #include "qemu/error-report.h"
+ #include "sysemu/dma.h"
+ #include "hw/sysbus.h"
++#include "exec/address-spaces.h"
+ #include "hw/irq.h"
+ #include "hw/dma/esp_gdma.h"
+ #include "hw/qdev-properties.h"
+@@ -168,6 +169,13 @@
+ 
+ 
+ 
++/* Buffers may be in PSRAM, which is visible only through the cache MMU, outside
++ * the internal RAM region. Descriptors always stay in internal RAM. */
++static AddressSpace *esp_gdma_buffer_as(ESPGdmaState *s, uint32_t addr)
++{
++    return addr >= 0x3c000000 && addr < 0x3e000000 ? &address_space_memory : &s->dma_as;
++}
++
+ /**
+  * @brief Read and write arbitrary data from and to the guest machine
+  *
+@@ -178,13 +186,13 @@
+  */
+ static bool esp_gdma_read_guest(ESPGdmaState *s, uint32_t addr, void* data, uint32_t len)
+ {
+-    MemTxResult res = dma_memory_read(&s->dma_as, addr, data, len, MEMTXATTRS_UNSPECIFIED);
++    MemTxResult res = dma_memory_read(esp_gdma_buffer_as(s, addr), addr, data, len, MEMTXATTRS_UNSPECIFIED);
+     return res == MEMTX_OK;
+ }
+ 
+ static bool esp_gdma_write_guest(ESPGdmaState *s, uint32_t addr, void* data, uint32_t len)
+ {
+-    MemTxResult res = dma_memory_write(&s->dma_as, addr, data, len, MEMTXATTRS_UNSPECIFIED);
++    MemTxResult res = dma_memory_write(esp_gdma_buffer_as(s, addr), addr, data, len, MEMTXATTRS_UNSPECIFIED);
+     return res == MEMTX_OK;
+ }
+ 
