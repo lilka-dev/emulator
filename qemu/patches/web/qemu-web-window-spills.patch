@@ -1,0 +1,130 @@
+diff --git a/target/xtensa/cpu.h b/target/xtensa/cpu.h
+index 748e110..7b0f6a0 100644
+--- a/target/xtensa/cpu.h
++++ b/target/xtensa/cpu.h
+@@ -810,4 +810,10 @@ XtensaCPU *xtensa_cpu_create_with_clock(const char *cpu_type,
+  * inputs are NaNs, false to pick the second.
+  */
+ void xtensa_use_first_nan(CPUXtensaState *env, bool use_first);
++#ifdef __EMSCRIPTEN__
++/* Set by a helper that changed the pc: the interpreter leaves the TB. */
++extern __thread bool lilka_tci_restart;
++uint32_t relocated_vector(CPUXtensaState *env, uint32_t vector);
++#endif
++
+ #endif
+diff --git a/target/xtensa/exc_helper.c b/target/xtensa/exc_helper.c
+index 30450a6..72c3e36 100644
+--- a/target/xtensa/exc_helper.c
++++ b/target/xtensa/exc_helper.c
+@@ -175,7 +175,10 @@ void HELPER(intclear)(CPUXtensaState *env, uint32_t v)
+                        env->config->inttype_mask[INTTYPE_EDGE]));
+ }
+ 
+-static uint32_t relocated_vector(CPUXtensaState *env, uint32_t vector)
++#ifndef __EMSCRIPTEN__
++static
++#endif
++uint32_t relocated_vector(CPUXtensaState *env, uint32_t vector)
+ {
+     if (xtensa_option_enabled(env->config,
+                               XTENSA_OPTION_RELOCATABLE_VECTOR)) {
+diff --git a/target/xtensa/helper.h b/target/xtensa/helper.h
+index b46048a..b54b378 100644
+--- a/target/xtensa/helper.h
++++ b/target/xtensa/helper.h
+@@ -8,7 +8,11 @@ DEF_HELPER_4(entry, void, env, i32, i32, i32)
+ DEF_HELPER_2(test_ill_retw, void, env, i32)
+ DEF_HELPER_2(test_underflow_retw, void, env, i32)
+ DEF_HELPER_2(retw, void, env, i32)
++#ifdef __EMSCRIPTEN__
++DEF_HELPER_3(window_check, void, env, i32, i32)
++#else
+ DEF_HELPER_3(window_check, noreturn, env, i32, i32)
++#endif
+ DEF_HELPER_1(restore_owb, void, env)
+ DEF_HELPER_2(movsp, void, env, i32)
+ #ifndef CONFIG_USER_ONLY
+diff --git a/target/xtensa/win_helper.c b/target/xtensa/win_helper.c
+index ec9ff44..dabe862 100644
+--- a/target/xtensa/win_helper.c
++++ b/target/xtensa/win_helper.c
+@@ -110,6 +110,18 @@ void HELPER(entry)(CPUXtensaState *env, uint32_t pc, uint32_t s, uint32_t imm)
+     env->sregs[WINDOW_START] |= windowstart_bit(env->windowbase_next, env);
+ }
+ 
++#ifdef __EMSCRIPTEN__
++/* Spills and fills are routine: go to the vector without a wasm exception and
++ * the BQL. PS.EXCM only masks interrupts, so none can become deliverable. */
++static void window_exception(CPUXtensaState *env, uint32_t excp)
++{
++    env->pc = relocated_vector(env, env->config->exception_vector[excp]);
++    lilka_tci_restart = true;
++}
++#else
++#define window_exception HELPER(exception)
++#endif
++
+ void HELPER(window_check)(CPUXtensaState *env, uint32_t pc, uint32_t w)
+ {
+     uint32_t windowbase = windowbase_bound(env->sregs[WINDOW_BASE], env);
+@@ -126,13 +138,13 @@ void HELPER(window_check)(CPUXtensaState *env, uint32_t pc, uint32_t w)
+ 
+     switch (ctz32(windowstart >> n)) {
+     case 0:
+-        HELPER(exception)(env, EXC_WINDOW_OVERFLOW4);
++        window_exception(env, EXC_WINDOW_OVERFLOW4);
+         break;
+     case 1:
+-        HELPER(exception)(env, EXC_WINDOW_OVERFLOW8);
++        window_exception(env, EXC_WINDOW_OVERFLOW8);
+         break;
+     default:
+-        HELPER(exception)(env, EXC_WINDOW_OVERFLOW12);
++        window_exception(env, EXC_WINDOW_OVERFLOW12);
+         break;
+     }
+ }
+@@ -175,11 +187,11 @@ void HELPER(test_underflow_retw)(CPUXtensaState *env, uint32_t pc)
+         env->sregs[EPC1] = env->pc = pc;
+ 
+         if (n == 1) {
+-            HELPER(exception)(env, EXC_WINDOW_UNDERFLOW4);
++            window_exception(env, EXC_WINDOW_UNDERFLOW4);
+         } else if (n == 2) {
+-            HELPER(exception)(env, EXC_WINDOW_UNDERFLOW8);
++            window_exception(env, EXC_WINDOW_UNDERFLOW8);
+         } else if (n == 3) {
+-            HELPER(exception)(env, EXC_WINDOW_UNDERFLOW12);
++            window_exception(env, EXC_WINDOW_UNDERFLOW12);
+         }
+     }
+ }
+diff --git a/tcg/tci.c b/tcg/tci.c
+index db4a3b8..38ebbae 100644
+--- a/tcg/tci.c
++++ b/tcg/tci.c
+@@ -470,6 +470,8 @@ static __attribute__((noinline)) void tci_ffi_call(ffi_cif *cif, void *func, uin
+     ffi_call(cif, func, stack, slots);
+ }
+ const void *lilka_next_tb(CPUArchState *env);
++__thread bool lilka_tci_restart;
++extern __thread bool lilka_tci_restart;
+ 
+ /* Interpret pseudo code in tb. */
+ /*
+@@ -520,6 +522,14 @@ uintptr_t QEMU_DISABLE_CFI tcg_qemu_tb_exec(CPUArchState *env,
+                 } else {
+                     tci_ffi_call(cif, func, stack);
+                 }
++                if (unlikely(lilka_tci_restart)) {
++                    lilka_tci_restart = false;
++                    tb_ptr = lilka_next_tb(env);
++                    if (!tb_ptr) {
++                        return 0;
++                    }
++                    continue;
++                }
+             }
+ 
+             switch (len) {

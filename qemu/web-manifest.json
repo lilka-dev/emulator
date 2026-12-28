@@ -20,6 +20,10 @@
     {
       "file": "patches/web/qemu-web-tb-chaining.patch",
       "sha256": "be99642186701eb926ec6ee3c2736752f9009d9c408cbe55e44f0e34a51fd490"
+    },
+    {
+      "file": "patches/web/qemu-web-window-spills.patch",
+      "sha256": "707c4f997e31e38055eb06e4e41060150fb1fdf8fd869b26814aaf3d66b33ce1"
     }
   ],
   "source_files": [
@@ -156,8 +160,20 @@
       "sha256": "8d7bc6e51f603314b9b6ae1905645e4a3e8df9798586c8134d0c8647d6efcdb5"
     },
     {
+      "file": "target/xtensa/cpu.h",
+      "sha256": "ebbeb818bcfaf2911473fed30dd63f953dcac3d601e8ad555455ca4063e299b2"
+    },
+    {
       "file": "target/xtensa/exc_helper.c",
-      "sha256": "15e53d046f034ba3029391e111815b4a9d368aab7b420f0931cc898ca99159c1"
+      "sha256": "4665ad3f7a64be075159aaf7e37fe5cded4c78bcf8e4f0292bbd913dcf8ae049"
+    },
+    {
+      "file": "target/xtensa/helper.h",
+      "sha256": "2ccf83a74ef2fcee360fa0e2c07d939acadb641f2b971b1a5397577f2aef4d75"
+    },
+    {
+      "file": "target/xtensa/win_helper.c",
+      "sha256": "5148675b4b9c06198bd3a02d631be8797bfdc649355dbaef3d269dbb535d1827"
     },
     {
       "file": "tcg/tci-wasm-call.c.inc",
@@ -165,7 +181,7 @@
     },
     {
       "file": "tcg/tci.c",
-      "sha256": "444011f31c0e15e782d1a90b84e0fe209d46beaf74bf666adccc818cffb71fef"
+      "sha256": "5760094d5ab3a993ce5ece373df47d40674dd548fb38fec0d8bcc418a0c7d22f"
     },
     {
       "file": "util/cacheflush.c",
