@@ -1,0 +1,118 @@
+diff --git a/util/event_notifier-posix.c b/util/event_notifier-posix.c
+index 76420c5..c4934cb 100644
+--- a/util/event_notifier-posix.c
++++ b/util/event_notifier-posix.c
+@@ -32,6 +32,72 @@ void event_notifier_init_fd(EventNotifier *e, int fd)
+ }
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++/*
++ * Pipes live on the browser's main thread: every write, read and poll would be
++ * a blocking round trip. Notifiers are flags here, and qemu_poll_ns() sleeps
++ * on a futex that setting any of them wakes.
++ */
++#include <emscripten/threading.h>
++#include <math.h>
++#define FIRST_FD 100000
++static uint32_t flags[64];
++static uint32_t used, generation;
++
++int event_notifier_init(EventNotifier *e, int active)
++{
++    uint32_t n = qatomic_fetch_inc(&used);
++    assert(n < ARRAY_SIZE(flags));
++    e->rfd = e->wfd = FIRST_FD + n;
++    e->initialized = true;
++    if (active) {
++        event_notifier_set(e);
++    }
++    return 0;
++}
++
++void event_notifier_cleanup(EventNotifier *e)
++{
++    e->rfd = e->wfd = -1;
++    e->initialized = false;
++}
++
++int event_notifier_set(EventNotifier *e)
++{
++    if (!e->initialized) {
++        return -1;
++    }
++    if (!qatomic_xchg(&flags[e->wfd - FIRST_FD], 1)) {
++        qatomic_inc(&generation);
++        emscripten_futex_wake(&generation, INT_MAX);
++    }
++    return 0;
++}
++
++int event_notifier_test_and_clear(EventNotifier *e)
++{
++    return e->initialized && qatomic_xchg(&flags[e->rfd - FIRST_FD], 0);
++}
++
++int lilka_poll_notifiers(GPollFD *fds, guint nfds, int64_t timeout);
++int lilka_poll_notifiers(GPollFD *fds, guint nfds, int64_t timeout)
++{
++    for (bool waited = false; ; waited = true) {
++        uint32_t seen = qatomic_read(&generation);
++        int ready = 0;
++        smp_mb();
++        for (guint i = 0; i < nfds; i++) {
++            fds[i].revents = fds[i].fd >= FIRST_FD && (fds[i].events & G_IO_IN) &&
++                             qatomic_read(&flags[fds[i].fd - FIRST_FD]) ? G_IO_IN : 0;
++            ready += fds[i].revents != 0;
++        }
++        if (ready || waited || !timeout) {
++            return ready;
++        }
++        emscripten_futex_wait(&generation, seen, timeout < 0 ? INFINITY : timeout / 1e6);
++    }
++}
++#else
+ int event_notifier_init(EventNotifier *e, int active)
+ {
+     int fds[2];
+@@ -91,6 +157,8 @@ void event_notifier_cleanup(EventNotifier *e)
+     e->initialized = false;
+ }
+ 
++#endif
++
+ int event_notifier_get_fd(const EventNotifier *e)
+ {
+     return e->rfd;
+@@ -101,6 +169,7 @@ int event_notifier_get_wfd(const EventNotifier *e)
+     return e->wfd;
+ }
+ 
++#ifndef __EMSCRIPTEN__
+ int event_notifier_set(EventNotifier *e)
+ {
+     static const uint64_t value = 1;
+@@ -140,3 +209,4 @@ int event_notifier_test_and_clear(EventNotifier *e)
+ 
+     return value;
+ }
++#endif
+diff --git a/util/qemu-timer.c b/util/qemu-timer.c
+index 9023a6b..7a046ff 100644
+--- a/util/qemu-timer.c
++++ b/util/qemu-timer.c
+@@ -324,8 +324,14 @@ int qemu_timeout_ns_to_ms(int64_t ns)
+ /* qemu implementation of g_poll which uses a nanosecond timeout but is
+  * otherwise identical to g_poll
+  */
++#ifdef __EMSCRIPTEN__
++int lilka_poll_notifiers(GPollFD *fds, guint nfds, int64_t timeout);
++#endif
+ int qemu_poll_ns(GPollFD *fds, guint nfds, int64_t timeout)
+ {
++#ifdef __EMSCRIPTEN__
++    return lilka_poll_notifiers(fds, nfds, timeout);
++#endif
+ #ifdef CONFIG_PPOLL
+     if (timeout < 0) {
+         return ppoll((struct pollfd *)fds, nfds, NULL, NULL);

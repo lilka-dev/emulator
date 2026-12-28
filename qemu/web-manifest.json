@@ -24,6 +24,10 @@
     {
       "file": "patches/web/qemu-web-window-spills.patch",
       "sha256": "707c4f997e31e38055eb06e4e41060150fb1fdf8fd869b26814aaf3d66b33ce1"
+    },
+    {
+      "file": "patches/web/qemu-web-notifier.patch",
+      "sha256": "6ae1620fc799033f63253711e58814246e8bb2b22a03fe73b52b1616817ec16a"
     }
   ],
   "source_files": [
@@ -192,6 +196,10 @@
       "sha256": "71fe2eff6639bf6d6f9d920877ad34ee48ca6f1b2f0ea4dd21c4ae58c23ac978"
     },
     {
+      "file": "util/event_notifier-posix.c",
+      "sha256": "0db059e77d732109a7883c58a4735c74a2bb781e893f53e375e99d83c6de3473"
+    },
+    {
       "file": "util/meson.build",
       "sha256": "e96841b868eccd075d748d6b9660cac5bf4922468a6dbd1f8076bbac9680d768"
     },
@@ -202,6 +210,10 @@
     {
       "file": "util/qemu-thread-posix.c",
       "sha256": "fff14f368ee4eebceb340ae738d1f8fa4bece77b043b77b1277617d612393c7f"
+    },
+    {
+      "file": "util/qemu-timer.c",
+      "sha256": "4e43759c25ba9d4b19081440df7ef2eae76e3b48e8fe0aaa00364c827674c4fe"
     }
   ]
 }
