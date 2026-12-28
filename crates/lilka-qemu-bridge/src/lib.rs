@@ -11,6 +11,10 @@ use std::{
     thread::JoinHandle,
 };
 
+/// A 4.0 V cell behind the board's 33k/100k divider.
+const BATTERY_PIN_UV: u32 = 3_007_519;
+const EFUSE_BLOCK2: std::ops::Range<u32> = 0x6000705c..0x6000707c;
+
 struct Frame {
     pixels: Vec<u16>,
     visible: bool,
@@ -310,7 +314,7 @@ pub extern "C" fn lilka_board_create(opaque: *mut c_void, read: Read, write: Wri
         }
     }
     let mut sensors = lilka_board::sensors::Sensors::default();
-    sensors.input_uv[0][2] = 1_000_000;
+    sensors.input_uv[0][2] = BATTERY_PIN_UV;
     let mut inputs: Vec<(u64, u8, bool)> = match std::env::var("LILKA_QEMU_INPUTS") {
         Ok(s) => match serde_json::from_str(&s) {
             Ok(v) => v,
@@ -463,6 +467,11 @@ pub unsafe extern "C" fn lilka_board_read(
             .sensors
             .read(address - 0x60008800, width, now)
             .unwrap_or(0);
+    }
+    if EFUSE_BLOCK2.contains(&address) {
+        let word =
+            lilka_board::sensors::calibration_efuse()[(address - EFUSE_BLOCK2.start) as usize / 4];
+        return word >> ((address & 3) * 8);
     }
     b.board.read(address, width, now).unwrap_or(0)
 }

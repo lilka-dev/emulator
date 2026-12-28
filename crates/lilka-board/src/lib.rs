@@ -4,5 +4,6 @@ pub mod bus;
 pub mod devices;
 pub mod gpio;
 pub mod hardware;
+pub mod i2c;
 pub mod live;
 pub mod sensors;

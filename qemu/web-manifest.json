@@ -89,7 +89,7 @@
     },
     {
       "file": "hw/xtensa/lilka_board_probe.c",
-      "sha256": "992a15e188e70ac88b1f0c8e8dbf0a11bac6042597b75626b946e7994fe53d7c"
+      "sha256": "43e401b6bf1148347c07d3a4a8afc52a2128f99b6fed245ebd1fc6a6fe318b81"
     },
     {
       "file": "hw/xtensa/pic_cpu.c",

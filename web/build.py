@@ -282,11 +282,24 @@ def rom(destination):
         raise RuntimeError('Unexpected ESP32-S3 ROM checksum')
 
 
+def version_link():
+    """A footer link to the commit the page was built from; empty outside a git checkout."""
+    try:
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        dirty = subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return ''
+    label = commit[:7] + ('+' if dirty else '')
+    return f'<a href="https://github.com/lilka-dev/emulator/commit/{commit}">Версія {label}</a>'
+
+
 def package(build):
     destination = ROOT / 'dist/web'
     staging = destination.with_name('.web.new')
     shutil.rmtree(staging, ignore_errors=True)
     shutil.copytree(ROOT / 'web/static', staging)
+    index = staging / 'index.html'
+    index.write_text(index.read_text(encoding='utf-8').replace('<!-- version -->', version_link()), encoding='utf-8')
     for name in ('qemu-system-xtensa.js', 'qemu-system-xtensa.wasm'):
         shutil.copy2(build / name, staging / name)
     rom(staging / 'rom/esp32s3_rev0_rom.bin')

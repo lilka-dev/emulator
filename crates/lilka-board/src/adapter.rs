@@ -6,6 +6,7 @@ use crate::{
 use crate::{
     bus::{Access, Bus, Device},
     gpio::Gpio,
+    i2c::I2c,
 };
 use anyhow::{Result, bail};
 
@@ -198,6 +199,7 @@ impl SpiPort {
 pub struct BoardDevice {
     pub state: BoardState,
     spi: [SpiPort; 2],
+    i2c: I2c,
 }
 impl Default for BoardDevice {
     fn default() -> Self {
@@ -208,6 +210,7 @@ impl Default for BoardDevice {
                 registers: [0; 64],
                 scratch: Vec::new(),
             }),
+            i2c: I2c::default(),
         }
     }
 }
@@ -223,6 +226,11 @@ impl BoardDevice {
             if mask0 & (1 << bit) != 0 {
                 port.registers.fill(0);
                 port.scratch.clear();
+            }
+        }
+        for (port, bit) in [7, 18].into_iter().enumerate() {
+            if mask0 & (1 << bit) != 0 {
+                self.i2c.reset(port, &mut self.state.interrupts);
             }
         }
         self.state.hardware.reset_peripherals(mask0, mask1);
@@ -299,6 +307,9 @@ impl Device for BoardDevice {
         if hardware_address(address) {
             return Some(self.state.hardware.read(address));
         }
+        if I2c::handles(address) {
+            return Some(self.i2c.read(address));
+        }
         for (i, base) in [0x60024000, 0x60025000].into_iter().enumerate() {
             if (base..base + 0x100).contains(&address) {
                 return Some(self.spi[i].registers[(address - base) as usize / 4]);
@@ -351,6 +362,10 @@ impl Device for BoardDevice {
         }
         if width != 4 || address & 3 != 0 {
             return false;
+        }
+        if I2c::handles(address) {
+            self.i2c.write(address, value, &mut self.state.interrupts);
+            return true;
         }
         for (i, base) in [0x60024000, 0x60025000].into_iter().enumerate() {
             if (base..base + 0x100).contains(&address) {

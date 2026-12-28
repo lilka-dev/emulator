@@ -90,6 +90,14 @@
     {
       "file": "patches/qemu-app-rewrite.patch",
       "sha256": "37e9663038eae41a0c49df5f91894673450b27b71a553481e22dd418bc10a51a"
+    },
+    {
+      "file": "patches/qemu-adc-efuse.patch",
+      "sha256": "4a537bb106fad171308c02cc37567be3832480e45099ebc961f1a1962c7c7f62"
+    },
+    {
+      "file": "patches/qemu-i2c.patch",
+      "sha256": "86d76f81bd91b6081e54292ba33a31f81e62a5389902753a0569335e4dd26caa"
     }
   ],
   "source_files": [
@@ -123,7 +131,7 @@
     },
     {
       "file": "hw/xtensa/lilka_board_probe.c",
-      "sha256": "9f6707cf36edb1e9e9c80fa9ab9d88e342d2c52552d365d814d6e1d2061a4402"
+      "sha256": "44bb064e2a11d65f5bfb1f72a94cead5f4f5d01c190d9e8e0d200752690cfff6"
     },
     {
       "file": "hw/xtensa/meson.build",
