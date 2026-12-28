@@ -130,6 +130,7 @@ fn prepare(options: &Options) -> Result<Vec<String>> {
         ("LILKA_QEMU_BOARD_LIBRARY", "linked".to_owned()),
         ("LILKA_QEMU_OUTPUT_DIR", options.output.display().to_string()),
         ("LILKA_QEMU_LIVE_FILE", live.display().to_string()),
+        ("LILKA_QEMU_FLASH", flash_path.display().to_string()),
         ("LILKA_QEMU_SD_FOLDER", options.sd.display().to_string()),
     ];
     if compatibility.keira_vfs16 {
@@ -173,11 +174,6 @@ fn prepare(options: &Options) -> Result<Vec<String>> {
             if single { "tcg,thread=single" } else { "tcg,thread=multi" },
             "-m",
             "16M",
-            "-drive",
-            &format!(
-                "file={},if=mtd,format=raw",
-                flash_path.display().to_string().replace(',', ",,")
-            ),
             "-display",
             "none",
             "-serial",

@@ -8,6 +8,10 @@
     {
       "file": "patches/web/qemu-lilka-web.patch",
       "sha256": "3208de31f5804445d559ef618bce643806f9686417b34884ef46379a880e9e2e"
+    },
+    {
+      "file": "patches/web/qemu-web-no-coroutines.patch",
+      "sha256": "da869d063d828480666e94402b3309ce4ba717a3661bd1018c2c697c72a1d112"
     }
   ],
   "source_files": [
@@ -25,7 +29,7 @@
     },
     {
       "file": "configs/meson/emscripten.txt",
-      "sha256": "7a764f4b221c2889c21692e287eb401f7c0f1a0966a42a1bfbcdc9e74d2ef906"
+      "sha256": "98c81e27455852240e109fed04b0e6a41dc018f1c10ffa29e8c7fafbab2048ad"
     },
     {
       "file": "configure",
@@ -33,11 +37,15 @@
     },
     {
       "file": "hw/block/m25p80.c",
-      "sha256": "eddf4bd6aee8d1b8f8d7b09657004c00f0ef83f4ea125738f711ec3aae97511c"
+      "sha256": "0c710795f3538865823b2b02d05feac0a51e6350709a843dc236736586932031"
     },
     {
       "file": "hw/core/loader.c",
       "sha256": "cfe98078af16e05c37b99e0d881fd156a4868b24b2501e537fa320b6df052c42"
+    },
+    {
+      "file": "hw/misc/esp32s3_cache.c",
+      "sha256": "7c99c7e026bd27d27c3b6995e25928ba0fd84da4f05d91aaedc9ba3e465e5093"
     },
     {
       "file": "hw/misc/esp_sha.c",
@@ -49,7 +57,7 @@
     },
     {
       "file": "hw/xtensa/esp32s3.c",
-      "sha256": "42f96a33857e4c0cfdc1e8589f956d24f44a3d9b17e91ae9833e4a481fadfb6e"
+      "sha256": "80a5821d098d744c636ae04b67deef494bd3652b3b0f1e059db9e20fa217bdf9"
     },
     {
       "file": "hw/xtensa/esp32s3_clk.c",
@@ -94,6 +102,10 @@
     {
       "file": "meson_options.txt",
       "sha256": "815e1d01c9f7c9c5edbbf4cfd64b74d18e0ca183f5c4b3fbd1a1a463f3bc9a96"
+    },
+    {
+      "file": "monitor/monitor.c",
+      "sha256": "8cf25a456b8e57c20f24ea2ca8eb051b7b42ef5f13c65ff63b0aaddce8749d97"
     },
     {
       "file": "os-wasm.c",
@@ -145,7 +157,7 @@
     },
     {
       "file": "util/coroutine-wasm.c",
-      "sha256": "b1fb5058ad88ebe61f9fc2c54ef5dd772e7c38219e5b648575eca6e6495d9a50"
+      "sha256": "71fe2eff6639bf6d6f9d920877ad34ee48ca6f1b2f0ea4dd21c4ae58c23ac978"
     },
     {
       "file": "util/meson.build",

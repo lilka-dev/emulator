@@ -1,0 +1,401 @@
+diff --git a/configs/meson/emscripten.txt b/configs/meson/emscripten.txt
+index 749ff17..bc63318 100644
+--- a/configs/meson/emscripten.txt
++++ b/configs/meson/emscripten.txt
+@@ -4,5 +4,5 @@ cpp_args = ['-pthread']
+ objc_args = ['-pthread','-sSUPPORT_LONGJMP=wasm']
+ # -sPROXY_TO_PTHREAD link time flag always requires -pthread even during
+ # configuration so explicitly add the flag here.
+-c_link_args = ['-pthread','-sSUPPORT_LONGJMP=wasm','-sASYNCIFY=1','-sPROXY_TO_PTHREAD=1','-sFORCE_FILESYSTEM','-sALLOW_TABLE_GROWTH','-sINITIAL_MEMORY=512MB','-sEXPORT_ES6=1','-sASYNCIFY_IMPORTS=ffi_call_js','-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS']
+-cpp_link_args = ['-pthread','-sASYNCIFY=1','-sPROXY_TO_PTHREAD=1','-sFORCE_FILESYSTEM','-sALLOW_TABLE_GROWTH','-sINITIAL_MEMORY=512MB','-sEXPORT_ES6=1','-sASYNCIFY_IMPORTS=ffi_call_js','-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS']
++c_link_args = ['-pthread','-sSUPPORT_LONGJMP=wasm','-sPROXY_TO_PTHREAD=1','-sFORCE_FILESYSTEM','-sALLOW_TABLE_GROWTH','-sINITIAL_MEMORY=512MB','-sEXPORT_ES6=1','-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS']
++cpp_link_args = ['-pthread','-sPROXY_TO_PTHREAD=1','-sFORCE_FILESYSTEM','-sALLOW_TABLE_GROWTH','-sINITIAL_MEMORY=512MB','-sEXPORT_ES6=1','-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS']
+diff --git a/hw/block/m25p80.c b/hw/block/m25p80.c
+index 80bdd55..5a1d556 100644
+--- a/hw/block/m25p80.c
++++ b/hw/block/m25p80.c
+@@ -573,6 +573,13 @@ static void blk_sync_complete(void *opaque, int ret)
+ }
+ 
+ #ifdef __EMSCRIPTEN__
++#ifdef __EMSCRIPTEN__
++/* LILKA_QEMU_FLASH: the image lives in s->storage, writes go to the file. */
++uint8_t *lilka_flash_storage;
++size_t lilka_flash_size;
++static int lilka_flash_fd = -1;
++#endif
++
+ /*
+  * Every in-flight asynchronous write holds a coroutine: a stack plus an
+  * Asyncify buffer, real memory in a wasm heap. File writes are relayed to the
+@@ -582,9 +589,16 @@ static void blk_sync_complete(void *opaque, int ret)
+  */
+ static void flash_sync_write(Flash *s, int64_t off, int64_t len)
+ {
++#ifdef __EMSCRIPTEN__
++    if (lilka_flash_fd >= 0 &&
++        pwrite(lilka_flash_fd, s->storage + off, len, off) != len) {
++        qemu_log_mask(LOG_GUEST_ERROR, "M25P80: flash write failed\n");
++    }
++#else
+     if (blk_pwrite(s->blk, off, len, s->storage + off, 0) < 0) {
+         qemu_log_mask(LOG_GUEST_ERROR, "M25P80: flash write failed\n");
+     }
++#endif
+ }
+ #endif
+ 
+@@ -592,9 +606,11 @@ static void flash_sync_page(Flash *s, int page)
+ {
+     QEMUIOVector *iov;
+ 
++#ifndef __EMSCRIPTEN__
+     if (!s->blk || !blk_is_writable(s->blk)) {
+         return;
+     }
++#endif
+ #ifdef __EMSCRIPTEN__
+     flash_sync_write(s, (int64_t)page * s->pi->page_size, s->pi->page_size);
+     return;
+@@ -612,9 +628,11 @@ static inline void flash_sync_area(Flash *s, int64_t off, int64_t len)
+ {
+     QEMUIOVector *iov;
+ 
++#ifndef __EMSCRIPTEN__
+     if (!s->blk || !blk_is_writable(s->blk)) {
+         return;
+     }
++#endif
+ 
+     assert(!(len % BDRV_SECTOR_SIZE));
+ #ifdef __EMSCRIPTEN__
+@@ -1728,6 +1746,19 @@ static void m25p80_realize(SSIPeripheral *ss, Error **errp)
+         trace_m25p80_binding_no_bdrv(s);
+         s->storage = blk_blockalign(NULL, s->size);
+         memset(s->storage, 0xFF, s->size);
++#ifdef __EMSCRIPTEN__
++        const char *path = g_getenv("LILKA_QEMU_FLASH");
++        if (path) {
++            lilka_flash_fd = open(path, O_RDWR);
++            if (lilka_flash_fd < 0 ||
++                pread(lilka_flash_fd, s->storage, s->size, 0) != s->size) {
++                error_setg_errno(errp, errno, "cannot read flash %s", path);
++                return;
++            }
++            lilka_flash_storage = s->storage;
++            lilka_flash_size = s->size;
++        }
++#endif
+     }
+ 
+     qdev_init_gpio_in_named(DEVICE(s),
+@@ -1740,15 +1771,23 @@ bool lilka_flash_prepare(uint8_t *flash, size_t size);
+  * the session applies to flash before starting. */
+ static void lilka_prepare_apps(Flash *s)
+ {
++#ifdef __EMSCRIPTEN__
++    if (!s->apps_rewritten) {
++#else
+     if (!s->apps_rewritten || !s->blk || !blk_is_writable(s->blk)) {
++#endif
+         return;
+     }
+     s->apps_rewritten = false;
+     if (lilka_flash_prepare(s->storage, s->size)) {
++#ifdef __EMSCRIPTEN__
++        flash_sync_write(s, 0, s->size);
++#else
+         blk_drain(s->blk);
+         if (blk_pwrite(s->blk, 0, s->size, s->storage, 0) < 0) {
+             error_report("M25P80: flash write failed");
+         }
++#endif
+     }
+ }
+ 
+diff --git a/hw/misc/esp32s3_cache.c b/hw/misc/esp32s3_cache.c
+index ef75966..ae000dd 100644
+--- a/hw/misc/esp32s3_cache.c
++++ b/hw/misc/esp32s3_cache.c
+@@ -57,6 +57,12 @@ static inline uint32_t esp32s3_read_mmu_value(ESP32S3CacheState *s, hwaddr reg_a
+ }
+ 
+ 
++#ifdef __EMSCRIPTEN__
++/* The flash model keeps the whole image in memory: no block layer. */
++extern uint8_t *lilka_flash_storage;
++extern size_t lilka_flash_size;
++#endif
++
+ static void esp32s3_mmu_invalidate_page(ESP32S3CacheState *s, hwaddr virt_addr, hwaddr phys_addr, bool is_psram, bool clear_mr)
+ {
+     IOMMUTLBEvent event = {
+@@ -104,9 +110,19 @@ static inline void esp32s3_write_mmu_value(ESP32S3CacheState *s, hwaddr reg_addr
+         esp32s3_mmu_invalidate_page(s, virtaddr, former_physaddr, former.type == ESP32S3_MMU_TYPE_PSRAM, e.invalid);
+ 
+         if (!e.invalid) {
++#ifdef __EMSCRIPTEN__
++            if (e.type == ESP32S3_MMU_TYPE_FLASH && lilka_flash_storage) {
++#else
+             if (e.type == ESP32S3_MMU_TYPE_FLASH && s->flash_blk != NULL) {
++#endif
+                 uint8_t* cache_data = ((uint8_t*) memory_region_get_ram_ptr(&s->flash_mr)) + physical_address;
++#ifdef __EMSCRIPTEN__
++                if (physical_address + ESP32S3_PAGE_SIZE <= lilka_flash_size) {
++                    memcpy(cache_data, lilka_flash_storage + physical_address, ESP32S3_PAGE_SIZE);
++                }
++#else
+                 blk_pread(s->flash_blk, physical_address, ESP32S3_PAGE_SIZE, cache_data, 0);
++#endif
+ 
+                 if (xts_aes_class->is_flash_enc_enabled(s->xts_aes)) {
+                     xts_aes_class->decrypt(s->xts_aes, physical_address, cache_data, ESP32S3_PAGE_SIZE);
+@@ -301,12 +317,20 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
+         error_report("[CACHE] XTS_AES controller must be set!");
+     }
+ 
++#ifdef __EMSCRIPTEN__
++    if (lilka_flash_storage) {
++#else
+     if (s->flash_blk != NULL) {
++#endif
+         /* There is no way to have a MemoryRegion bound to a block device, nor a protable way to have a MemoryRegion
+         * region mmap-ed to a file (POSIX systems only). So workaround this by defining some RAM that will be filled
+         * with the flash block content every time a map is requested */
+         memory_region_init_ram(&s->flash_mr, OBJECT(s), "esp32s3.cache.flash_mr",
++#ifdef __EMSCRIPTEN__
++                            lilka_flash_size, &error_fatal);
++#else
+                             blk_getlength(s->flash_blk), &error_fatal);
++#endif
+ 
+         /* Initialize the address space that will contain the flash MemoryRegion */
+         address_space_init(&s->flash_as, &s->flash_mr, "esp32s3.cache.flash_as");
+@@ -404,7 +428,11 @@ static IOMMUTLBEntry esp32s3_mmu_region_translate(IOMMUMemoryRegion *iommu, hwad
+         /* If there is no PSRAM connected to the machine, give no permission to the address space */
+         ret.perm = (s->psram == NULL) ? IOMMU_NONE : IOMMU_RW;
+     } else {
++#ifdef __EMSCRIPTEN__
++        ret.perm = lilka_flash_storage ? IOMMU_RO : IOMMU_NONE;
++#else
+         ret.perm = (s->flash_blk == NULL) ? IOMMU_NONE : IOMMU_RO;
++#endif
+     }
+ 
+ #if CACHE_DEBUG
+diff --git a/hw/xtensa/esp32s3.c b/hw/xtensa/esp32s3.c
+index 3202d32..b1f460c 100644
+--- a/hw/xtensa/esp32s3.c
++++ b/hw/xtensa/esp32s3.c
+@@ -327,7 +327,11 @@ static void esp32s3_init_spi_flash(Esp32s3SocState *ms, BlockBackend* blk)
+     DeviceState *spi_master = DEVICE(&ms->spi1);
+     BusState* spi_bus = qdev_get_child_bus(spi_master, "spi");
+     const char* flash_model = NULL;
++#ifdef __EMSCRIPTEN__
++    int64_t image_size = 16 * MB; /* The board's flash, from LILKA_QEMU_FLASH. */
++#else
+     int64_t image_size = blk_getlength(blk);
++#endif
+ 
+     switch (image_size) {
+         case 2 * MB:
+@@ -349,7 +353,9 @@ static void esp32s3_init_spi_flash(Esp32s3SocState *ms, BlockBackend* blk)
+ 
+     /* Create the SPI flash model */
+     DeviceState *flash_dev = qdev_new(flash_model);
++#ifndef __EMSCRIPTEN__
+     qdev_prop_set_drive(flash_dev, "drive", blk);
++#endif
+ 
+     /* Realize the SPI flash, its "drive" (blk) property must already be set! */
+     qdev_realize(flash_dev, spi_bus, &error_fatal);
+@@ -758,7 +764,11 @@ static void esp32s3_machine_init(MachineState *machine)
+         sysbus_realize(SYS_BUS_DEVICE(&ss->spi1), &error_fatal);
+         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->spi1), 0);
+         memory_region_add_subregion_overlap(sys_mem, DR_REG_SPI1_BASE, mr, 0);
++#ifdef __EMSCRIPTEN__
++        if (g_getenv("LILKA_QEMU_FLASH")) {
++#else
+         if (blk) {
++#endif
+             esp32s3_init_spi_flash(ss, blk);
+         }
+         if (machine->ram_size > 0) {
+@@ -1075,6 +1085,9 @@ static void esp32s3_machine_class_init(ObjectClass *oc, void *data)
+ {
+     MachineClass *mc = MACHINE_CLASS(oc);
+     mc->desc = "Espressif ESP32S3 machine";
++#ifdef __EMSCRIPTEN__
++    mc->no_sdcard = 1; /* The default card asks the block layer for its size. */
++#endif
+     mc->init = esp32s3_machine_init;
+     mc->max_cpus = 2;
+     mc->default_cpus = 2;
+diff --git a/monitor/monitor.c b/monitor/monitor.c
+index 56786c0..44b5632 100644
+--- a/monitor/monitor.c
++++ b/monitor/monitor.c
+@@ -667,11 +667,13 @@ void monitor_cleanup(void)
+     WITH_QEMU_LOCK_GUARD(&monitor_lock) {
+         qmp_dispatcher_co_shutdown = true;
+     }
++#ifndef __EMSCRIPTEN__
+     qmp_dispatcher_co_wake();
+ 
+     AIO_WAIT_WHILE_UNLOCKED(NULL,
+                    (aio_poll(iohandler_get_aio_context(), false),
+                     qatomic_read(&qmp_dispatcher_co)));
++#endif
+ 
+     /*
+      * We need to explicitly stop the I/O thread (but not destroy it),
+@@ -721,8 +723,10 @@ void monitor_init_globals(void)
+      * have commands assuming that context.  It would be nice to get
+      * rid of those assumptions.
+      */
++#ifndef __EMSCRIPTEN__
+     qmp_dispatcher_co = qemu_coroutine_create(monitor_qmp_dispatcher_co, NULL);
+     aio_co_schedule(iohandler_get_aio_context(), qmp_dispatcher_co);
++#endif
+ }
+ 
+ int monitor_init(MonitorOptions *opts, bool allow_hmp, Error **errp)
+diff --git a/util/coroutine-wasm.c b/util/coroutine-wasm.c
+index cb1ec92..be9bfa0 100644
+--- a/util/coroutine-wasm.c
++++ b/util/coroutine-wasm.c
+@@ -1,127 +1,9 @@
+-/*
+- * emscripten fiber coroutine initialization code
+- * based on coroutine-ucontext.c
+- *
+- * Copyright (C) 2006  Anthony Liguori <anthony@codemonkey.ws>
+- * Copyright (C) 2011  Kevin Wolf <kwolf@redhat.com>
+- *
+- * This library is free software; you can redistribute it and/or
+- * modify it under the terms of the GNU Lesser General Public
+- * License as published by the Free Software Foundation; either
+- * version 2.0 of the License, or (at your option) any later version.
+- *
+- * This library is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+- * Lesser General Public License for more details.
+- *
+- * You should have received a copy of the GNU Lesser General Public
+- * License along with this library; if not, see <http://www.gnu.org/licenses/>.
+- */
+-
++/* No coroutines in the browser build: the flash image is plain memory. */
+ #include "qemu/osdep.h"
+ #include "qemu/coroutine_int.h"
+-#include "qemu/coroutine-tls.h"
+-
+-#include <emscripten/fiber.h>
+-
+-typedef struct {
+-    Coroutine base;
+-    void *stack;
+-    size_t stack_size;
+-
+-    void *asyncify_stack;
+-    size_t asyncify_stack_size;
+-
+-    CoroutineAction action;
+-
+-    emscripten_fiber_t fiber;
+-} CoroutineEmscripten;
+-
+-/**
+- * Per-thread coroutine bookkeeping
+- */
+-QEMU_DEFINE_STATIC_CO_TLS(Coroutine *, current);
+-QEMU_DEFINE_STATIC_CO_TLS(CoroutineEmscripten *, leader);
+-size_t leader_asyncify_stack_size = COROUTINE_STACK_SIZE;
+-
+-static void coroutine_trampoline(void *co_)
+-{
+-    Coroutine *co = co_;
+-
+-    while (true) {
+-        co->entry(co->entry_arg);
+-        qemu_coroutine_switch(co, co->caller, COROUTINE_TERMINATE);
+-    }
+-}
+-
+-Coroutine *qemu_coroutine_new(void)
+-{
+-    CoroutineEmscripten *co;
+-
+-    co = g_malloc0(sizeof(*co));
+-
+-    co->stack_size = COROUTINE_STACK_SIZE;
+-    co->stack = qemu_alloc_stack(&co->stack_size);
+-
+-    co->asyncify_stack_size = COROUTINE_STACK_SIZE;
+-    co->asyncify_stack = g_malloc0(co->asyncify_stack_size);
+-    emscripten_fiber_init(&co->fiber, coroutine_trampoline, &co->base,
+-                          co->stack, co->stack_size, co->asyncify_stack,
+-                          co->asyncify_stack_size);
+-
+-    return &co->base;
+-}
+-
+-void qemu_coroutine_delete(Coroutine *co_)
+-{
+-    CoroutineEmscripten *co = DO_UPCAST(CoroutineEmscripten, base, co_);
+-
+-    qemu_free_stack(co->stack, co->stack_size);
+-    g_free(co->asyncify_stack);
+-    g_free(co);
+-}
+-
+-CoroutineAction qemu_coroutine_switch(Coroutine *from_, Coroutine *to_,
+-                      CoroutineAction action)
+-{
+-    CoroutineEmscripten *from = DO_UPCAST(CoroutineEmscripten, base, from_);
+-    CoroutineEmscripten *to = DO_UPCAST(CoroutineEmscripten, base, to_);
+-
+-    set_current(to_);
+-    to->action = action;
+-    emscripten_fiber_swap(&from->fiber, &to->fiber);
+-    return from->action;
+-}
+-
+-Coroutine *qemu_coroutine_self(void)
+-{
+-    Coroutine *self = get_current();
+-
+-    if (!self) {
+-        CoroutineEmscripten *leaderp = get_leader();
+-        if (!leaderp) {
+-            leaderp = g_malloc0(sizeof(*leaderp));
+-            leaderp->asyncify_stack = g_malloc0(leader_asyncify_stack_size);
+-            leaderp->asyncify_stack_size = leader_asyncify_stack_size;
+-            emscripten_fiber_init_from_current_context(
+-                &leaderp->fiber,
+-                leaderp->asyncify_stack,
+-                leaderp->asyncify_stack_size);
+-            leaderp->stack = leaderp->fiber.stack_limit;
+-            leaderp->stack_size =
+-                leaderp->fiber.stack_base - leaderp->fiber.stack_limit;
+-            set_leader(leaderp);
+-        }
+-        self = &leaderp->base;
+-        set_current(self);
+-    }
+-    return self;
+-}
+-
+-bool qemu_in_coroutine(void)
+-{
+-    Coroutine *self = get_current();
+-
+-    return self && self->caller;
+-}
++static __thread Coroutine leader;
++Coroutine *qemu_coroutine_new(void) { fprintf(stderr, "coroutine requested\n"); abort(); }
++void qemu_coroutine_delete(Coroutine *co) { }
++CoroutineAction qemu_coroutine_switch(Coroutine *from, Coroutine *to, CoroutineAction action) { abort(); }
++Coroutine *qemu_coroutine_self(void) { return &leader; }
++bool qemu_in_coroutine(void) { return false; }
