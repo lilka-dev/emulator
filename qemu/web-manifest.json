@@ -12,12 +12,20 @@
     {
       "file": "patches/web/qemu-web-no-coroutines.patch",
       "sha256": "da869d063d828480666e94402b3309ce4ba717a3661bd1018c2c697c72a1d112"
+    },
+    {
+      "file": "patches/web/qemu-web-tb-checks.patch",
+      "sha256": "a5763d353e89a561fd2d58b9c64211855bf7ddcec86ff9572cd3b0966129e229"
     }
   ],
   "source_files": [
     {
       "file": "accel/tcg/cputlb.c",
       "sha256": "df66fc031a2c65a24a843b20f3209fa5a000430e4b01547436c94dbe7dff967c"
+    },
+    {
+      "file": "accel/tcg/translator.c",
+      "sha256": "ce65d0be9becf1ef5db8b3f14503e8bc84c04f6e6ff529571e622c239fc448ff"
     },
     {
       "file": "backends/meson.build",
@@ -149,7 +157,7 @@
     },
     {
       "file": "tcg/tci.c",
-      "sha256": "0c4d0694fa6fb71e04c695df4b4284f228fd82c7ebfad247cd9131c186d305e3"
+      "sha256": "6263a31a72df00e6d14979ac87cb4ff5324761ac42837bd33adf771d78829a72"
     },
     {
       "file": "util/cacheflush.c",

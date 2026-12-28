@@ -1,0 +1,90 @@
+diff --git a/accel/tcg/translator.c b/accel/tcg/translator.c
+index cbad00a..b904b20 100644
+--- a/accel/tcg/translator.c
++++ b/accel/tcg/translator.c
+@@ -21,6 +21,10 @@
+ 
+ static void set_can_do_io(DisasContextBase *db, bool val)
+ {
++#ifdef __EMSCRIPTEN__
++    /* Read only by icount and by the MMIO recompile, both unused here. */
++    return;
++#endif
+     QEMU_BUILD_BUG_ON(sizeof_field(CPUState, neg.can_do_io) != 1);
+     tcg_gen_st8_i32(tcg_constant_i32(val), tcg_env,
+                     offsetof(ArchCPU, parent_obj.neg.can_do_io) -
+@@ -44,6 +48,11 @@ static TCGOp *gen_tb_start(DisasContextBase *db, uint32_t cflags)
+     TCGv_i32 count = NULL;
+     TCGOp *icount_start_insn = NULL;
+ 
++#ifdef __EMSCRIPTEN__
++    /* The interpreter polls for exit requests at every jump between TBs. */
++    tcg_ctx->exitreq_label = NULL;
++    return NULL;
++#endif
+     if ((cflags & CF_USE_ICOUNT) || !(cflags & CF_NOIRQ)) {
+         count = tcg_temp_new_i32();
+         tcg_gen_ld_i32(count, tcg_env,
+diff --git a/tcg/tci.c b/tcg/tci.c
+index 3224e11..1b25380 100644
+--- a/tcg/tci.c
++++ b/tcg/tci.c
+@@ -34,6 +34,13 @@
+  * Any flag in the comparator (MMIO, dirty tracking, watchpoint, invalid)
+  * makes it differ and falls back to the helper.
+  */
++#define LILKA_PAGE_BITS 12 /* Xtensa TARGET_PAGE_BITS */
++#define TCI_NEG(env) ((CPUNegativeOffsetState *)(env) - 1)
++static inline bool tci_exit_requested(CPUArchState *env)
++{
++    return (int32_t)qatomic_read(&TCI_NEG(env)->icount_decr.u32) < 0;
++}
++
+ static void *tci_tlb_hit(CPUArchState *env, uint64_t addr, MemOpIdx oi,
+                          bool store)
+ {
+@@ -48,12 +55,12 @@ static void *tci_tlb_hit(CPUArchState *env, uint64_t addr, MemOpIdx oi,
+         offsetof(CPUNegativeOffsetState, tlb.f[get_mmuidx(oi)]) -
+         sizeof(CPUNegativeOffsetState));
+     CPUTLBEntry *entry = (CPUTLBEntry *)((char *)fast->table +
+-        ((addr >> (tcg_ctx->page_bits - CPU_TLB_ENTRY_BITS)) & fast->mask));
++        ((addr >> (LILKA_PAGE_BITS - CPU_TLB_ENTRY_BITS)) & fast->mask));
+     uint64_t compare = store ? qatomic_read(&entry->addr_write)
+                              : entry->addr_read;
+     /* As the backends do: an unaligned access must not cross the page. */
+     uint64_t want = (addr + (a_mask >= s_mask ? 0 : s_mask - a_mask)) &
+-                    ((uint64_t)(int64_t)tcg_ctx->page_mask | a_mask);
++                    ((uint64_t)-(1 << LILKA_PAGE_BITS) | a_mask);
+     return compare == want ? (void *)(uintptr_t)(addr + entry->addend) : NULL;
+ }
+ #endif
+@@ -541,7 +548,16 @@ uintptr_t QEMU_DISABLE_CFI tcg_qemu_tb_exec(CPUArchState *env,
+             continue;
+         case INDEX_op_setcond_i32:
+             tci_args_rrrc(insn, &r0, &r1, &r2, &condition);
+-            regs[r0] = tci_compare32(regs[r1], regs[r2], condition);
++            t1 = tci_compare32(regs[r1], regs[r2], condition);
++            regs[r0] = t1;
++            /* The backend emits every brcond as setcond + brcond. */
++            insn = *tb_ptr;
++            if ((insn & 0xfff) == (INDEX_op_brcond_i32 | r0 << 8)) {
++                tb_ptr++;
++                if (t1) {
++                    tb_ptr = (void *)tb_ptr + sextract32(insn, 12, 20);
++                }
++            }
+             break;
+         case INDEX_op_movcond_i32:
+             tci_args_rrrrrc(insn, &r0, &r1, &r2, &r3, &r4, &condition);
+@@ -1005,7 +1021,10 @@ uintptr_t QEMU_DISABLE_CFI tcg_qemu_tb_exec(CPUArchState *env,
+ 
+         case INDEX_op_goto_tb:
+             tci_args_l(insn, tb_ptr, &ptr);
+-            tb_ptr = *(void **)ptr;
++            /* Falling through to exit_tb is a normal exit from this jump. */
++            if (likely(!tci_exit_requested(env))) {
++                tb_ptr = *(void **)ptr;
++            }
+             break;
+ 
+         case INDEX_op_goto_ptr:
