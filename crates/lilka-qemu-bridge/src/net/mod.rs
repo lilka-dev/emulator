@@ -166,20 +166,28 @@ impl UserNetwork {
                                 );
                                 socket.set_timeout(Some(smoltcp::time::Duration::from_secs(120)));
                                 socket.listen(IpListenEndpoint::from(destination))?;
-                                if let Ok(host) = TcpStream::connect_timeout(
+                                match TcpStream::connect_timeout(
                                     &self.destination(destination),
-                                    Duration::from_millis(200),
+                                    Duration::from_millis(500),
                                 ) {
-                                    host.set_nonblocking(true)?;
-                                    let handle = self.sockets.add(socket);
-                                    self.tcp.push(TcpFlow {
-                                        handle,
-                                        guest,
-                                        destination,
-                                        host,
-                                        seen: Clock::now(),
-                                        host_eof: false,
-                                    });
+                                    Ok(host) => {
+                                        host.set_nonblocking(true)?;
+                                        let handle = self.sockets.add(socket);
+                                        self.tcp.push(TcpFlow {
+                                            handle,
+                                            guest,
+                                            destination,
+                                            host,
+                                            seen: Clock::now(),
+                                            host_eof: false,
+                                        });
+                                    }
+                                    // A slow host is not a closed port: stay silent instead of
+                                    // sending RST, and the guest repeats its SYN.
+                                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                                        return Ok(());
+                                    }
+                                    Err(_) => {}
                                 }
                             }
                         }
