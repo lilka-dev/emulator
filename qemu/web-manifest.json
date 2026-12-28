@@ -16,9 +16,17 @@
     {
       "file": "patches/web/qemu-web-tb-checks.patch",
       "sha256": "a5763d353e89a561fd2d58b9c64211855bf7ddcec86ff9572cd3b0966129e229"
+    },
+    {
+      "file": "patches/web/qemu-web-tb-chaining.patch",
+      "sha256": "be99642186701eb926ec6ee3c2736752f9009d9c408cbe55e44f0e34a51fd490"
     }
   ],
   "source_files": [
+    {
+      "file": "accel/tcg/cpu-exec.c",
+      "sha256": "a35ff7fec34f811589e737b23b43de658373ce8e449e59c1535303a79d743836"
+    },
     {
       "file": "accel/tcg/cputlb.c",
       "sha256": "df66fc031a2c65a24a843b20f3209fa5a000430e4b01547436c94dbe7dff967c"
@@ -153,11 +161,11 @@
     },
     {
       "file": "tcg/tci-wasm-call.c.inc",
-      "sha256": "02a202f50e7b3155fdd2e0560abdad3ce80e0351625732d957b5735e333c6078"
+      "sha256": "ff23dc8d4e5e2e45df071e8b3cd45a0479f143c66422e421991f79801aade8f7"
     },
     {
       "file": "tcg/tci.c",
-      "sha256": "6263a31a72df00e6d14979ac87cb4ff5324761ac42837bd33adf771d78829a72"
+      "sha256": "444011f31c0e15e782d1a90b84e0fe209d46beaf74bf666adccc818cffb71fef"
     },
     {
       "file": "util/cacheflush.c",

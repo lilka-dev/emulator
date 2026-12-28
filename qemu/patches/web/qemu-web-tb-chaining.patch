@@ -1,0 +1,1350 @@
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index 8163295..cc67663 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -433,6 +433,33 @@ const void *HELPER(lookup_tb_ptr)(CPUArchState *env)
+     return tb->tc.ptr;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++const void *lilka_next_tb(CPUArchState *env);
++/*
++ * The TB after an unlinked exit, when cpu_exec_loop() would do nothing but
++ * look it up. NULL returns there for interrupts, exits and translation.
++ */
++const void *lilka_next_tb(CPUArchState *env)
++{
++    CPUState *cpu = env_cpu(env);
++    TranslationBlock *tb;
++    vaddr pc;
++    uint64_t cs_base;
++    uint32_t flags, cflags;
++
++    if ((int32_t)qatomic_read(&cpu->neg.icount_decr.u32) < 0 ||
++        qatomic_read(&cpu->interrupt_request) ||
++        qatomic_read(&cpu->exit_request) || cpu->cflags_next_tb != -1 ||
++        unlikely(cpu->singlestep_enabled || !QTAILQ_EMPTY(&cpu->breakpoints))) {
++        return NULL;
++    }
++    cflags = curr_cflags(cpu);
++    cpu_get_tb_cpu_state(env, &pc, &cs_base, &flags);
++    tb = tb_lookup(cpu, pc, cs_base, flags, cflags);
++    return tb ? tb->tc.ptr : NULL;
++}
++#endif
++
+ /* Execute a TB, and fix up the CPU state afterwards if necessary */
+ /*
+  * Disable CFI checks.
+diff --git a/tcg/tci-wasm-call.c.inc b/tcg/tci-wasm-call.c.inc
+index f07eaf8..dd80b44 100644
+--- a/tcg/tci-wasm-call.c.inc
++++ b/tcg/tci-wasm-call.c.inc
+@@ -3,799 +3,799 @@
+  * helper through JavaScript; a thunk per signature calls it directly.
+  * Signatures outside this set still go through ffi_call. */
+ 
+-typedef void (*TciWasmThunk)(void *func, uint64_t *stack, void **slots);
++typedef void (*TciWasmThunk)(void *func, uint64_t *stack);
+ 
+-static void tci_wasm_v_v(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_v(void *func, uint64_t *stack)
+ {
+     ((void (*)(void))func)();
+ }
+-static void tci_wasm_i_v(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_v(void *func, uint64_t *stack)
+ {
+     uint32_t r = ((uint32_t (*)(void))func)(); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_v(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_v(void *func, uint64_t *stack)
+ {
+     uint64_t r = ((uint64_t (*)(void))func)(); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_i(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_i(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t))func)(*(uint32_t *)slots[0]);
++    ((void (*)(uint32_t))func)(*(uint32_t *)&stack[0]);
+ }
+-static void tci_wasm_i_i(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_i(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t))func)(*(uint32_t *)slots[0]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t))func)(*(uint32_t *)&stack[0]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_i(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_i(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t))func)(*(uint32_t *)slots[0]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t))func)(*(uint32_t *)&stack[0]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_l(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_l(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t))func)(*(uint64_t *)slots[0]);
++    ((void (*)(uint64_t))func)(*(uint64_t *)&stack[0]);
+ }
+-static void tci_wasm_i_l(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_l(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t))func)(*(uint64_t *)slots[0]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t))func)(*(uint64_t *)&stack[0]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_l(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_l(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t))func)(*(uint64_t *)slots[0]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t))func)(*(uint64_t *)&stack[0]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1]);
++    ((void (*)(uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1]);
+ }
+-static void tci_wasm_i_ii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_li(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_li(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1]);
++    ((void (*)(uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1]);
+ }
+-static void tci_wasm_i_li(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_li(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_li(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_li(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_il(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_il(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1]);
++    ((void (*)(uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1]);
+ }
+-static void tci_wasm_i_il(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_il(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_il(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_il(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ll(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1]);
++    ((void (*)(uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1]);
+ }
+-static void tci_wasm_i_ll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ll(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ll(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2]);
++    ((void (*)(uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2]);
+ }
+-static void tci_wasm_i_iii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2]);
++    ((void (*)(uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2]);
+ }
+-static void tci_wasm_i_lii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ili(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2]);
++    ((void (*)(uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2]);
+ }
+-static void tci_wasm_i_ili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ili(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ili(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lli(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2]);
++    ((void (*)(uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2]);
+ }
+-static void tci_wasm_i_lli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lli(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lli(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2]);
++    ((void (*)(uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2]);
+ }
+-static void tci_wasm_i_iil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2]);
++    ((void (*)(uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2]);
+ }
+-static void tci_wasm_i_lil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ill(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2]);
++    ((void (*)(uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2]);
+ }
+-static void tci_wasm_i_ill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ill(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ill(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lll(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2]);
++    ((void (*)(uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2]);
+ }
+-static void tci_wasm_i_lll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lll(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lll(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_iiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_liii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_liii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_liii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_liii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_liii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_liii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ilii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_ilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ilii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ilii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_llii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_llii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_llii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_llii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_llii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_llii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iili(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_iili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iili(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iili(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lili(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_lili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lili(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lili(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_illi(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_illi(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_illi(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_illi(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_illi(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_illi(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_llli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_llli(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]);
++    ((void (*)(uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]);
+ }
+-static void tci_wasm_i_llli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_llli(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_llli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_llli(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_iiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_liil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_liil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_liil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_liil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_liil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_liil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ilil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_ilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ilil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ilil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_llil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_llil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_llil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_llil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_llil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_llil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iill(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_iill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iill(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iill(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lill(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_lill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lill(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lill(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_illl(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_illl(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_illl(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_illl(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_illl(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_illl(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_llll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_llll(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]);
++    ((void (*)(uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]);
+ }
+-static void tci_wasm_i_llll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_llll(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_llll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_llll(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiiii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiiii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiiii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_liiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_liiii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_liiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_liiii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_liiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_liiii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iliii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iliii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iliii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iliii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iliii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iliii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lliii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lliii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lliii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lliii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lliii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lliii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iilii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iilii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iilii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lilii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lilii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lilii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lilii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_illii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_illii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_illii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_illii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_illii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_illii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lllii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lllii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lllii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lllii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lllii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lllii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiili(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iiili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiili(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiili(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_liili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_liili(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_liili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_liili(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_liili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_liili(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ilili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ilili(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_ilili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ilili(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ilili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ilili(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_llili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_llili(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_llili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_llili(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_llili(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_llili(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iilli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iilli(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iilli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iilli(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iilli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iilli(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lilli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lilli(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lilli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lilli(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lilli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lilli(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_illli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_illli(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_illli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_illli(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_illli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_illli(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lllli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lllli(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lllli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lllli(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lllli(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lllli(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint32_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint32_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiiil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iiiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiiil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiiil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_liiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_liiil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_liiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_liiil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_liiil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_liiil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iliil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iliil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iliil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iliil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iliil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iliil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lliil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lliil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lliil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lliil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lliil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lliil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iilil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iilil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iilil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lilil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lilil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lilil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lilil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_illil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_illil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_illil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_illil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_illil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_illil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lllil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lllil(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lllil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lllil(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lllil(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lllil(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint32_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint32_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint32_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiill(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iiill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiill(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiill(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_liill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_liill(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_liill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_liill(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_liill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_liill(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_ilill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_ilill(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_ilill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_ilill(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_ilill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_ilill(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_llill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_llill(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_llill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_llill(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_llill(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_llill(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint32_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint32_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iilll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iilll(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_iilll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iilll(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iilll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iilll(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lilll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lilll(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lilll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lilll(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lilll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lilll(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint32_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint32_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint32_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_illll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_illll(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_illll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_illll(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_illll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_illll(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint32_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_lllll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_lllll(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]);
++    ((void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]);
+ }
+-static void tci_wasm_i_lllll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_lllll(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_lllll(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_lllll(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)slots[0], *(uint64_t *)slots[1], *(uint64_t *)slots[2], *(uint64_t *)slots[3], *(uint64_t *)slots[4]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))func)(*(uint64_t *)&stack[0], *(uint64_t *)&stack[1], *(uint64_t *)&stack[2], *(uint64_t *)&stack[3], *(uint64_t *)&stack[4]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiiiii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5]);
+ }
+-static void tci_wasm_i_iiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiiiii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiiiii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiiiiii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5], *(uint32_t *)slots[6]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5], *(uint32_t *)&stack[6]);
+ }
+-static void tci_wasm_i_iiiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiiiiii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5], *(uint32_t *)slots[6]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5], *(uint32_t *)&stack[6]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiiiiii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5], *(uint32_t *)slots[6]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5], *(uint32_t *)&stack[6]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_v_iiiiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_v_iiiiiiii(void *func, uint64_t *stack)
+ {
+-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5], *(uint32_t *)slots[6], *(uint32_t *)slots[7]);
++    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5], *(uint32_t *)&stack[6], *(uint32_t *)&stack[7]);
+ }
+-static void tci_wasm_i_iiiiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_i_iiiiiiii(void *func, uint64_t *stack)
+ {
+-    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5], *(uint32_t *)slots[6], *(uint32_t *)slots[7]); memcpy(stack, &r, sizeof(r));
++    uint32_t r = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5], *(uint32_t *)&stack[6], *(uint32_t *)&stack[7]); memcpy(stack, &r, sizeof(r));
+ }
+-static void tci_wasm_l_iiiiiiii(void *func, uint64_t *stack, void **slots)
++static void tci_wasm_l_iiiiiiii(void *func, uint64_t *stack)
+ {
+-    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)slots[0], *(uint32_t *)slots[1], *(uint32_t *)slots[2], *(uint32_t *)slots[3], *(uint32_t *)slots[4], *(uint32_t *)slots[5], *(uint32_t *)slots[6], *(uint32_t *)slots[7]); memcpy(stack, &r, sizeof(r));
++    uint64_t r = ((uint64_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))func)(*(uint32_t *)&stack[0], *(uint32_t *)&stack[1], *(uint32_t *)&stack[2], *(uint32_t *)&stack[3], *(uint32_t *)&stack[4], *(uint32_t *)&stack[5], *(uint32_t *)&stack[6], *(uint32_t *)&stack[7]); memcpy(stack, &r, sizeof(r));
+ }
+ 
+ /* ret: 0 void, 1 i32, 2 i64; bit i of mask: argument i is 64-bit. */
+diff --git a/tcg/tci.c b/tcg/tci.c
+index 1b25380..db4a3b8 100644
+--- a/tcg/tci.c
++++ b/tcg/tci.c
+@@ -432,6 +432,45 @@ static void tci_qemu_st(CPUArchState *env, uint64_t taddr, uint64_t val,
+ # define CASE_64(x)
+ #endif
+ 
++/* A helper's signature never changes, so its thunk is looked up once. */
++static __attribute__((noinline)) TciWasmThunk tci_find_thunk(ffi_cif *cif)
++{
++    unsigned wide = 0;
++    ffi_type *r = cif->rtype;
++    unsigned kind = r->type == FFI_TYPE_VOID ? 0 :
++                    r->size <= 4 ? 1 : r->size == 8 ? 2 : 3;
++    if (kind == 3 || cif->nargs > 8) {
++        return NULL;
++    }
++    for (unsigned i = 0; i < cif->nargs; ++i) {
++        if (cif->arg_types[i]->size > 8) {
++            return NULL;
++        }
++        wide |= (cif->arg_types[i]->size == 8) << i;
++    }
++    return tci_wasm_thunk(kind, cif->nargs, wide);
++}
++static inline TciWasmThunk tci_thunk_for(ffi_cif *cif)
++{
++    static __thread struct { ffi_cif *cif; TciWasmThunk thunk; } cache[64];
++    unsigned h = ((uintptr_t)cif >> 4) & 63;
++    if (unlikely(cache[h].cif != cif)) {
++        cache[h].thunk = tci_find_thunk(cif);
++        cache[h].cif = cif;
++    }
++    return cache[h].thunk;
++}
++static __attribute__((noinline)) void tci_ffi_call(ffi_cif *cif, void *func, uint64_t *stack)
++{
++    void *slots[MAX_CALL_IARGS];
++    for (unsigned i = 0, s = 0; i < cif->nargs; ++i) {
++        slots[i] = &stack[s];
++        s += DIV_ROUND_UP(cif->arg_types[i]->size, 8);
++    }
++    ffi_call(cif, func, stack, slots);
++}
++const void *lilka_next_tb(CPUArchState *env);
++
+ /* Interpret pseudo code in tb. */
+ /*
+  * Disable CFI checks.
+@@ -470,46 +509,17 @@ uintptr_t QEMU_DISABLE_CFI tcg_qemu_tb_exec(CPUArchState *env,
+         switch (opc) {
+         case INDEX_op_call:
+             {
+-                void *call_slots[MAX_CALL_IARGS];
+-                ffi_cif *cif;
+-                void *func;
+-                unsigned i, s, n;
+-
+                 tci_args_nl(insn, tb_ptr, &len, &ptr);
+-                func = ((void **)ptr)[0];
+-                cif = ((void **)ptr)[1];
+-
+-                n = cif->nargs;
+-#ifdef __EMSCRIPTEN__
+-                unsigned wide = 0, odd = 0;
+-#endif
+-                for (i = s = 0; i < n; ++i) {
+-                    ffi_type *t = cif->arg_types[i];
+-                    call_slots[i] = &stack[s];
+-                    s += DIV_ROUND_UP(t->size, 8);
+-#ifdef __EMSCRIPTEN__
+-                    wide |= (t->size == 8) << i;
+-                    odd |= t->size > 8;
+-#endif
+-                }
+-
++                void *func = ((void **)ptr)[0];
++                ffi_cif *cif = ((void **)ptr)[1];
+                 /* Helper functions may need to access the "return address" */
+                 tci_tb_ptr = (uintptr_t)tb_ptr;
+-#ifdef __EMSCRIPTEN__
+-                /* libffi calls through JavaScript; a typed thunk calls directly. */
+-                ffi_type *r = cif->rtype;
+-                unsigned kind = r->type == FFI_TYPE_VOID ? 0 :
+-                                r->size <= 4 ? 1 : r->size == 8 ? 2 : 3;
+-                TciWasmThunk thunk = odd || kind == 3 || n > 8 ? NULL :
+-                                     tci_wasm_thunk(kind, n, wide);
+-                if (thunk) {
+-                    thunk(func, stack, call_slots);
++                TciWasmThunk thunk = tci_thunk_for(cif);
++                if (likely(thunk)) {
++                    thunk(func, stack);
+                 } else {
+-                    ffi_call(cif, func, stack, call_slots);
++                    tci_ffi_call(cif, func, stack);
+                 }
+-#else
+-                ffi_call(cif, func, stack, call_slots);
+-#endif
+             }
+ 
+             switch (len) {
+@@ -1017,6 +1027,10 @@ uintptr_t QEMU_DISABLE_CFI tcg_qemu_tb_exec(CPUArchState *env,
+ 
+         case INDEX_op_exit_tb:
+             tci_args_l(insn, tb_ptr, &ptr);
++            if (!ptr && (ptr = (void *)lilka_next_tb(env))) {
++                tb_ptr = ptr;
++                break;
++            }
+             return (uintptr_t)ptr;
+ 
+         case INDEX_op_goto_tb:
